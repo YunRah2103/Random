@@ -17,3 +17,10 @@ Priorities from the owner:
 
 ## Status
 V9 is a browser prototype, not a finished commercial game or native Android release. The HTML is the source of truth. The Android source archive is not included in this repository at this stage. Keep documentation and setup instructions current as development progresses.
+
+## V11 — Incident Command (nightwatch-v11 branch)
+Open `Nightwatch-Boroughs-V11.html` directly in a modern browser. V9 and V10 are unchanged. V11 retains the V10 save schema and reads the previous local save as a fallback; subsequent saves use a separate V11 key. Career JSON import/export remains available.
+
+New features: field-command choices (rapid resolution or thorough assessment with a £350 quality bonus), automatic decision timeout, live incident deadlines and sorted call queue, pre-call shift briefings, caller replay, pedestrians, distinct emergency vehicles, hospital-route retry and incident-command career statistics.
+
+QA: JavaScript compilation and nine deterministic engine assertions passed, covering new saves, location lock, verified dispatch, arrival at field command, manual decisions, medical transport with bonus, save roundtrip, automatic decisions and false-alarm closure. Browser interaction, audio playback and Galaxy S25 frame rate have not been independently tested.
