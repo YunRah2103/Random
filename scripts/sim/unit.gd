@@ -99,7 +99,8 @@ func tick(delta_minutes: float, network: RoadNetwork) -> void:
 
 func effective_speed() -> float:
 	var penalty := MAX_FATIGUE_SPEED_PENALTY * clampf(fatigue, 0.0, MAX_FATIGUE) / MAX_FATIGUE
-	return maxf(0.0, speed_kph * (1.0 - penalty) * clampf(speed_multiplier, 0.0, 1.0))
+	var equipment_bonus := float(EquipmentCatalog.total_effects(equipment).get("speed_bonus", 0.0))
+	return maxf(0.0, speed_kph * (1.0 + equipment_bonus) * (1.0 - penalty) * clampf(speed_multiplier, 0.0, 1.0))
 
 
 func is_available() -> bool:
@@ -108,12 +109,14 @@ func is_available() -> bool:
 
 ## Average effective skill of the assigned crew (fatigue-adjusted). 60 when unstaffed.
 func effective_crew_skill() -> float:
-	if crew_members.is_empty():
-		return 60.0
-	var total := 0.0
-	for member in crew_members:
-		total += member.effective_skill()
-	return total / float(crew_members.size())
+	var skill := 60.0
+	if not crew_members.is_empty():
+		var total := 0.0
+		for member in crew_members:
+			total += member.effective_skill()
+		skill = total / float(crew_members.size())
+	skill += 100.0 * float(EquipmentCatalog.total_effects(equipment).get("skill_bonus", 0.0))
+	return clampf(skill, 0.0, 100.0)
 
 
 func to_dict() -> Dictionary:
@@ -209,6 +212,9 @@ func _update_fatigue(delta_minutes: float) -> void:
 		rate = FATIGUE_RETURNING_PER_MINUTE
 	elif state == STATE_RESTING:
 		rate = -FATIGUE_REST_RECOVERY_PER_MINUTE
+	if rate > 0.0:
+		var resistance := clampf(float(EquipmentCatalog.total_effects(equipment).get("fatigue_resistance", 0.0)), 0.0, 0.5)
+		rate *= 1.0 - resistance
 	fatigue = clampf(fatigue + rate * delta_minutes, 0.0, MAX_FATIGUE)
 
 

@@ -34,6 +34,8 @@ var stations: Array = []
 var incidents: Dictionary = {}
 var hospitals: Array[Dictionary] = []
 var traffic: TrafficSystem
+## Per-service hiring pools (Recruitment), keyed by service.
+var recruitment_pools: Dictionary = {}
 
 var rng := RandomNumberGenerator.new()
 var next_unit_id := 1
@@ -71,6 +73,11 @@ func setup(city_data: CityMapData, difficulty_id: String = "normal", seed_value:
 	generator = IncidentGenerator.new(catalog, rng)
 	_spawn_stations()
 	_spawn_hospitals()
+	recruitment_pools = {}
+	for service in SERVICES:
+		var pool := Recruitment.new(rng)
+		pool.refresh(service, 3)
+		recruitment_pools[service] = pool
 	dispatch = DispatchEngine.new(network, units)
 	economy.set_unit_upkeep(25.0, units.size())
 	economy.income_per_hour = 120.0
@@ -169,6 +176,7 @@ func tactical_actions_for(incident_id: int) -> Array[Dictionary]:
 func _service_skill_factor(incident: Incident, service: String, action_id: String = "") -> float:
 	var total := 0.0
 	var count := 0
+	var action_bonus := 0.0
 	var specialist_ids: Array[String] = []
 	for unit_id in incident.assigned_units:
 		if units.has(unit_id):
@@ -176,6 +184,7 @@ func _service_skill_factor(incident: Incident, service: String, action_id: Strin
 			if unit.service == service and unit.state == "on_scene" and unit.target_incident_id == incident.id:
 				total += unit.effective_crew_skill()
 				count += 1
+				action_bonus += float(EquipmentCatalog.total_effects(unit.equipment).get("action_bonus", 0.0))
 				var station := _station_by_id(unit.station_id)
 				if station != null:
 					for specialist_id in station.specialist_ids:
@@ -186,6 +195,7 @@ func _service_skill_factor(incident: Incident, service: String, action_id: Strin
 	var factor := clampf((total / float(count)) / 60.0, 0.6, 1.4)
 	if not action_id.is_empty():
 		factor += SpecialistUnits.action_bonus(specialist_ids, action_id)
+	factor += minf(0.3, action_bonus)
 	return clampf(factor, 0.6, 1.6)
 
 
@@ -237,6 +247,12 @@ func perform_tactical_action(incident_id: int, action_id: String) -> Dictionary:
 		incident_updated.emit(incident)
 	notification.emit("%s: %s" % [incident.definition.title, str(result.get("message", ""))], "action")
 	return result
+
+
+func station_of_unit(unit_id: int) -> Station:
+	if not units.has(unit_id):
+		return null
+	return _station_by_id(units[unit_id].station_id)
 
 
 func free_hospital_beds() -> int:
@@ -324,8 +340,10 @@ func _spawn_stations() -> void:
 			var unit := Unit.create(next_unit_id, service, station.id, station.position)
 			unit.unit_name = names[i]
 			next_unit_id += 1
-			unit.crew_members = CrewMember.roster(unit.crew_max, service, rng, next_crew_id)
-			next_crew_id += unit.crew_max
+			# Leave one open seat per unit so recruitment has somewhere to place new hires.
+			var seats := maxi(1, unit.crew_max - 1)
+			unit.crew_members = CrewMember.roster(seats, service, rng, next_crew_id)
+			next_crew_id += seats
 			unit.crew = unit.crew_members.size()
 			units[unit.id] = unit
 			station.unit_ids.append(unit.id)
@@ -488,3 +506,179 @@ func _tick_hospitals(minutes: float) -> void:
 			var hospital: Dictionary = hospitals[int(job["hospital_id"])]
 			hospital["patients"] = maxi(0, int(hospital["patients"]) - 1)
 	_hospital_recovery = remaining
+
+
+## ---------------------------------------------------------------- management HQ
+
+## Hires a candidate from a service pool into the unit with the most open seats.
+func hire_candidate(service: String, candidate_id: int) -> Dictionary:
+	var pool: Recruitment = recruitment_pools.get(service)
+	if pool == null:
+		return {"ok": false, "message": "Unknown service"}
+	var member: CrewMember = pool.find_candidate(candidate_id)
+	if member == null:
+		return {"ok": false, "message": "Candidate not found"}
+	var unit: Unit = _unit_with_open_seat(service)
+	if unit == null:
+		return {"ok": false, "message": "No %s unit has an open seat" % service}
+	var cost := pool.hiring_fee(member)
+	if not economy.debit(float(cost), "hire:%s" % member.full_name):
+		return {"ok": false, "message": "Not enough money ($%d needed)" % cost}
+	unit.crew_members.append(member)
+	unit.crew = unit.crew_members.size()
+	pool.take_candidate(candidate_id)
+	if pool.count() == 0:
+		pool.refresh(service, 3)
+	money_changed.emit(economy.money)
+	unit_updated.emit(unit)
+	return {"ok": true, "message": "%s joined %s" % [member.full_name, unit.unit_name]}
+
+
+func purchase_equipment(unit_id: int, item_id: String) -> Dictionary:
+	var unit: Unit = units.get(unit_id)
+	if unit == null:
+		return {"ok": false, "message": "Unknown unit"}
+	if unit.equipment.has(item_id):
+		return {"ok": false, "message": "Already equipped"}
+	var item := EquipmentCatalog.get_item(item_id)
+	if item.is_empty():
+		return {"ok": false, "message": "Unknown equipment"}
+	if not EquipmentCatalog.affordable(item_id, economy.money, career.rank()):
+		return {"ok": false, "message": "Requires rank %d and $%d" % [int(item.get("required_rank", 0)), int(item.get("cost", 0))]}
+	if not economy.debit(float(item.get("cost", 0)), "equipment:%s" % item_id):
+		return {"ok": false, "message": "Not enough money"}
+	unit.equipment.append(item_id)
+	money_changed.emit(economy.money)
+	unit_updated.emit(unit)
+	return {"ok": true, "message": "%s equipped on %s" % [str(item.get("label", item_id)), unit.unit_name]}
+
+
+func train_unit(unit_id: int, program_id: String) -> Dictionary:
+	var unit: Unit = units.get(unit_id)
+	if unit == null:
+		return {"ok": false, "message": "Unknown unit"}
+	var program := EquipmentCatalog.get_training(program_id)
+	if program.is_empty():
+		return {"ok": false, "message": "Unknown training program"}
+	if not EquipmentCatalog.training_affordable(program_id, economy.money, career.rank()):
+		return {"ok": false, "message": "Requires rank %d and $%d" % [int(program.get("rank", 0)), int(program.get("cost", 0))]}
+	if not economy.debit(float(program.get("cost", 0)), "training:%s" % program_id):
+		return {"ok": false, "message": "Not enough money"}
+	var share := float(program.get("xp", 0)) / maxf(1.0, float(unit.crew_members.size()))
+	for member in unit.crew_members:
+		member.add_experience(share)
+	career.add_xp(maxi(1, int(program.get("xp", 0)) / 4))
+	money_changed.emit(economy.money)
+	unit_updated.emit(unit)
+	return {"ok": true, "message": "%s completed by %s" % [str(program.get("label", program_id)), unit.unit_name]}
+
+
+func management_recruit_rows(service: String) -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	var pool: Recruitment = recruitment_pools.get(service)
+	if pool == null:
+		return rows
+	var seat := _unit_with_open_seat(service)
+	for member in pool.candidates:
+		var cost := pool.hiring_fee(member)
+		var reason := ""
+		if seat == null:
+			reason = "No %s unit has an open seat" % service
+		elif economy.money < float(cost):
+			reason = "Not enough money"
+		rows.append({
+			"id": member.id,
+			"name": member.full_name,
+			"service": member.service,
+			"role": member.role,
+			"skill": int(round(member.skill)),
+			"fatigue": int(round(member.fatigue)),
+			"cost": cost,
+			"enabled": reason.is_empty(),
+			"reason": reason,
+		})
+	return rows
+
+
+func management_equipment_rows(unit_id: int) -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	var unit: Unit = units.get(unit_id)
+	if unit == null:
+		return rows
+	for item_id in EquipmentCatalog.item_ids(unit.service):
+		var item := EquipmentCatalog.get_item(item_id)
+		var reason := ""
+		if unit.equipment.has(item_id):
+			reason = "Already equipped"
+		elif not EquipmentCatalog.affordable(item_id, economy.money, career.rank()):
+			reason = "Requires rank %d and $%d" % [int(item.get("required_rank", 0)), int(item.get("cost", 0))]
+		rows.append({
+			"id": item_id,
+			"label": str(item.get("label", item_id)),
+			"detail": str(item.get("description", "")),
+			"cost": int(item.get("cost", 0)),
+			"enabled": reason.is_empty(),
+			"reason": reason,
+		})
+	return rows
+
+
+func management_training_rows(unit_id: int) -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	var unit: Unit = units.get(unit_id)
+	if unit == null:
+		return rows
+	for program_id in EquipmentCatalog.training_ids(unit.service):
+		var program := EquipmentCatalog.get_training(program_id)
+		var reason := ""
+		if not EquipmentCatalog.training_affordable(program_id, economy.money, career.rank()):
+			reason = "Requires rank %d and $%d" % [int(program.get("rank", 0)), int(program.get("cost", 0))]
+		rows.append({
+			"id": program_id,
+			"label": str(program.get("label", program_id)),
+			"detail": str(program.get("description", "")),
+			"cost": int(program.get("cost", 0)),
+			"enabled": reason.is_empty(),
+			"reason": reason,
+		})
+	return rows
+
+
+func management_specialist_rows(station_id: int) -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	var station := _station_by_id(station_id)
+	if station == null:
+		return rows
+	for specialist_id in SpecialistUnits.for_service(station.service):
+		var data := SpecialistUnits.get_unit(specialist_id)
+		var reason := ""
+		if station.specialist_ids.has(specialist_id):
+			reason = "Already assigned"
+		elif not SpecialistUnits.affordable(specialist_id, economy.money, career.rank()):
+			reason = "Requires rank %d and $%d" % [int(data.get("required_rank", 0)), int(data.get("cost", 0))]
+		rows.append({
+			"id": specialist_id,
+			"label": str(data.get("label", specialist_id)),
+			"detail": str(data.get("description", "")),
+			"cost": int(data.get("cost", 0)),
+			"enabled": reason.is_empty(),
+			"reason": reason,
+		})
+	return rows
+
+
+func refresh_recruitment(service: String) -> void:
+	if recruitment_pools.has(service):
+		recruitment_pools[service].refresh(service, 3)
+
+
+func _unit_with_open_seat(service: String) -> Unit:
+	var best: Unit = null
+	for unit in units.values():
+		if unit.service != service:
+			continue
+		if unit.crew_members.size() >= unit.crew_max:
+			continue
+		if best == null or unit.crew_members.size() < best.crew_members.size():
+			best = unit
+	return best

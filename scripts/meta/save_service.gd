@@ -116,6 +116,18 @@ static func _is_reserved_name(slot: String) -> bool:
 	return false
 
 
+func slot_metadata(slot: String) -> Dictionary:
+	if not is_valid_slot(slot):
+		return {}
+	var path := slot_path(slot)
+	if not FileAccess.file_exists(path):
+		return {}
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not (parsed is Dictionary) or int(parsed.get("version", 0)) != SAVE_VERSION:
+		return {}
+	return {"slot": slot, "saved_at": int(parsed.get("saved_at", 0)), "state": parsed.get("state", {})}
+
+
 func _ensure_save_dir() -> bool:
 	if DirAccess.dir_exists_absolute(SAVE_DIR):
 		return true

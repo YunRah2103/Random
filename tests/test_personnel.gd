@@ -12,8 +12,10 @@ func test_units_have_individual_crew() -> String:
 	var sim := _make_sim()
 	var seen := {}
 	for unit in sim.units.values():
-		if unit.crew_members.size() != unit.crew_max:
-			return "unit %d has %d crew, expected %d" % [unit.id, unit.crew_members.size(), unit.crew_max]
+		if unit.crew_members.is_empty() or unit.crew_members.size() > unit.crew_max:
+			return "unit %d crew count out of range: %d/%d" % [unit.id, unit.crew_members.size(), unit.crew_max]
+		if unit.crew != unit.crew_members.size():
+			return "unit %d crew counter is out of sync" % unit.id
 		for member in unit.crew_members:
 			if seen.has(member.id):
 				return "duplicate crew id %d" % member.id

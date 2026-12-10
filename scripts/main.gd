@@ -15,6 +15,14 @@ var _unit_panel: UnitPanel
 var _dialogue_panel: DialoguePanel
 var _dispatch_panel: DispatchPanel
 var _tactical_panel: TacticalPanel
+var _management_panel: ManagementPanel
+var _hq_button: Button
+var _management_service := "police"
+var _management_unit_id := -1
+var _management_station_id := -1
+var _save_menu: SaveMenu
+var _save_button: Button
+var _save_service := SaveService.new()
 
 var _wide_layer: Control
 var _left_column: Control
@@ -114,6 +122,42 @@ func _build_ui() -> void:
 	_dialogue_panel.choice_selected.connect(_on_dialogue_choice)
 	add_child(_dialogue_panel)
 
+	_management_panel = ManagementPanel.new()
+	_management_panel.visible = false
+	_management_panel.purchase_requested.connect(_on_management_purchase)
+	_management_panel.close_requested.connect(_close_management)
+	add_child(_management_panel)
+
+	_hq_button = Button.new()
+	_hq_button.text = "HQ"
+	_hq_button.tooltip_text = "Headquarters: recruitment, equipment, training and specialists"
+	_hq_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_hq_button.offset_left = -88
+	_hq_button.offset_top = 64
+	_hq_button.offset_right = -8
+	_hq_button.offset_bottom = 100
+	_hq_button.pressed.connect(_toggle_management)
+	add_child(_hq_button)
+
+	_save_menu = SaveMenu.new()
+	_save_menu.visible = false
+	_save_menu.save_requested.connect(_on_save_requested)
+	_save_menu.load_requested.connect(_on_load_requested)
+	_save_menu.delete_requested.connect(_on_delete_requested)
+	_save_menu.close_requested.connect(_close_save_menu)
+	add_child(_save_menu)
+
+	_save_button = Button.new()
+	_save_button.text = "SAVES"
+	_save_button.tooltip_text = "Save or load a campaign"
+	_save_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_save_button.offset_left = -88
+	_save_button.offset_top = 104
+	_save_button.offset_right = -8
+	_save_button.offset_bottom = 140
+	_save_button.pressed.connect(_toggle_save_menu)
+	add_child(_save_button)
+
 
 func _load_city() -> void:
 	if not _city_view.load_city(Simulation.CITY_PATH):
@@ -181,7 +225,7 @@ func _connect_simulation() -> void:
 	_simulation.incident_updated.connect(_on_incident_changed)
 	_simulation.incident_closed.connect(_on_incident_closed)
 	_simulation.unit_updated.connect(_on_unit_changed)
-	_simulation.money_changed.connect(_hud.set_money)
+	_simulation.money_changed.connect(_on_money_changed)
 	_simulation.reputation_changed.connect(_hud.set_reputation)
 
 
@@ -254,6 +298,122 @@ func _show_incident(incident: Incident) -> void:
 
 func _on_unit_selected(id: int) -> void:
 	_selected_unit_id = id
+	if _management_panel != null and _management_panel.visible:
+		_open_management()
+
+
+func _on_money_changed(value: float) -> void:
+	_hud.set_money(roundi(value))
+	if _management_panel != null and _management_panel.visible:
+		_management_panel.set_money(roundi(value))
+
+
+func _toggle_management() -> void:
+	if _management_panel.visible:
+		_close_management()
+	else:
+		_open_management()
+
+
+func _open_management() -> void:
+	if _simulation.units.is_empty():
+		return
+	var unit: Unit = _simulation.units.get(_selected_unit_id)
+	if unit == null:
+		unit = _simulation.units.values()[0]
+	_management_unit_id = unit.id
+	_management_service = unit.service
+	_management_station_id = unit.station_id
+	_populate_management()
+	_management_panel.visible = true
+
+
+func _close_management() -> void:
+	_management_panel.visible = false
+
+
+func _populate_management() -> void:
+	if _management_panel == null or _simulation.units.is_empty():
+		return
+	var unit: Unit = _simulation.units.get(_management_unit_id)
+	if unit == null:
+		return
+	var station := _simulation.station_of_unit(unit.id)
+	var station_label := station.name if station != null else unit.service.capitalize()
+	_management_panel.set_money(roundi(_simulation.economy.money))
+	_management_panel.set_context("%s  -  %s" % [unit.unit_name, station_label])
+	_management_panel.set_candidates(_simulation.management_recruit_rows(_management_service))
+	_management_panel.set_equipment(_simulation.management_equipment_rows(unit.id))
+	_management_panel.set_training(_simulation.management_training_rows(unit.id))
+	_management_panel.set_specialists(_simulation.management_specialist_rows(_management_station_id))
+	_management_panel.refresh()
+
+
+func _on_management_purchase(category: String, id: String) -> void:
+	var result: Dictionary = {"ok": false, "message": "Unknown purchase"}
+	match category:
+		"recruit":
+			result = _simulation.hire_candidate(_management_service, int(id))
+		"equipment":
+			result = _simulation.purchase_equipment(_management_unit_id, id)
+		"training":
+			result = _simulation.train_unit(_management_unit_id, id)
+		"specialist":
+			result = _simulation.purchase_specialist(_management_station_id, id)
+	_populate_management()
+	_refresh_units()
+	if not bool(result.get("ok", false)) and not str(result.get("message", "")).is_empty():
+		_management_panel.set_context(str(result["message"]))
+
+
+func _toggle_save_menu() -> void:
+	if _save_menu.visible:
+		_close_save_menu()
+		return
+	_refresh_save_slots()
+	_save_menu.set_mode("save")
+	_save_menu.visible = true
+
+
+func _close_save_menu() -> void:
+	_save_menu.visible = false
+
+
+func _refresh_save_slots() -> void:
+	var rows: Array[Dictionary] = []
+	for slot in _save_service.list_saves():
+		var info := _save_service.slot_metadata(slot)
+		var state: Dictionary = info.get("state", {})
+		var summary := "Day %d  %02d:%02d  $%d" % [
+			int(float(state.get("clock_minutes", 480.0)) / 1440.0) + 1,
+			int(fmod(float(state.get("clock_minutes", 480.0)), 1440.0) / 60.0),
+			int(fmod(float(state.get("clock_minutes", 480.0)), 60.0)),
+			int(state.get("money", 0)),
+		]
+		rows.append({"slot": slot, "saved_at": int(info.get("saved_at", 0)), "summary": summary})
+	_save_menu.set_slots(rows)
+
+
+func _on_save_requested(slot: String) -> void:
+	_save_service.save_world(_simulation.snapshot(), slot)
+	_refresh_save_slots()
+
+
+func _on_load_requested(slot: String) -> void:
+	var state := _save_service.load_world(slot)
+	if state.is_empty():
+		return
+	_simulation.restore(state)
+	_refresh_shift_goal()
+	_refresh_units()
+	_hud.set_clock_text(_simulation.clock.time_string())
+	_on_money_changed(_simulation.economy.money)
+	_close_save_menu()
+
+
+func _on_delete_requested(slot: String) -> void:
+	_save_service.delete_save(slot)
+	_refresh_save_slots()
 
 
 func _on_dispatch_requested(unit_ids: Array[int]) -> void:
