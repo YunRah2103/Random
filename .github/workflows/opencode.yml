@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+      OPENCODE_API_KEY: ${{ secrets.OPEN_CODE_API_KEY }}
       OPENCODE_MODEL: ${{ inputs.model || vars.OPENCODE_MODEL || 'opencode/subq-savant-1.4-free' }}
       INPUT_PROMPT: ${{ inputs.prompt }}
       COMMENT_PROMPT: ${{ github.event.comment.body }}
@@ -56,7 +56,7 @@ jobs:
       - name: Check for the API key
         run: |
           if [ -z "$OPENCODE_API_KEY" ]; then
-            echo "::error::OPENCODE_API_KEY is not set. Add it under Settings -> Secrets and variables -> Actions."
+            echo "::error::OPENCODE_API_KEY is not set. Add the OPEN_CODE_API_KEY repository secret under Settings -> Secrets and variables -> Actions."
             exit 1
           fi
 
