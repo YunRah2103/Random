@@ -1,0 +1,52 @@
+name: Setup Godot
+description: Install a pinned Godot 4 editor (and optionally export templates) on Linux runners, with caching.
+
+inputs:
+  godot-version:
+    description: Godot version without the -stable suffix (e.g. 4.7.2)
+    required: false
+    default: "4.7.2"
+  export-templates:
+    description: Also install the matching export templates
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Cache Godot binary and export templates
+      id: cache
+      uses: actions/cache@v6
+      with:
+        path: |
+          ${{ runner.tool_cache }}/godot
+          ~/.local/share/godot/export_templates
+        key: godot-${{ runner.os }}-${{ inputs.godot-version }}-templates-${{ inputs.export-templates }}
+
+    - name: Download Godot
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        GODOT_VERSION: ${{ inputs.godot-version }}
+        INSTALL_TEMPLATES: ${{ inputs.export-templates }}
+      run: |
+        set -euo pipefail
+        dest="${RUNNER_TOOL_CACHE}/godot"
+        mkdir -p "$dest"
+        curl -fsSL -o /tmp/godot.zip \
+          "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+        unzip -q /tmp/godot.zip -d "$dest"
+        mv "$dest/Godot_v${GODOT_VERSION}-stable_linux.x86_64" "$dest/godot"
+        chmod +x "$dest/godot"
+
+        if [ "$INSTALL_TEMPLATES" = "true" ]; then
+          curl -fsSL -o /tmp/templates.tpz \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          unzip -q /tmp/templates.tpz -d /tmp/godot-templates
+          mkdir -p "$HOME/.local/share/godot/export_templates"
+          mv /tmp/godot-templates/templates "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+        fi
+
+    - name: Add Godot to PATH
+      shell: bash
+      run: echo "${RUNNER_TOOL_CACHE}/godot" >> "$GITHUB_PATH"

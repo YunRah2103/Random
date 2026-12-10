@@ -1,0 +1,12 @@
+# Godot 4 import cache and generated files
+.godot/
+*.translation
+
+# Export output (rebuilt by CI)
+build/
+export/
+
+# OS / editor noise
+Thumbs.db
+.DS_Store
+*.tmp

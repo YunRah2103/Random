@@ -1,0 +1,119 @@
+name: OpenCode Agent
+
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: What should the agent do?
+        required: true
+        type: string
+      model:
+        description: Optional model override (provider/model)
+        required: false
+        type: string
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: opencode-${{ github.event.issue.number || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  agent:
+    name: Run OpenCode
+    # Only the maintainer and trusted collaborators can start a run from a comment,
+    # so an untrusted commenter can never make the agent use the API key.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issue_comment' &&
+       contains(github.event.comment.body, '@opencode') &&
+       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+      OPENCODE_MODEL: ${{ inputs.model || vars.OPENCODE_MODEL || 'opencode/subq-savant-1.4-free' }}
+      INPUT_PROMPT: ${{ inputs.prompt }}
+      COMMENT_PROMPT: ${{ github.event.comment.body }}
+      ISSUE_NUMBER: ${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install OpenCode CLI
+        run: npm install -g @opencode/cli
+
+      - name: Check for the API key
+        run: |
+          if [ -z "$OPENCODE_API_KEY" ]; then
+            echo "::error::OPENCODE_API_KEY is not set. Add it under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+      - name: Check the model is in the catalogue
+        run: |
+          set -euo pipefail
+          if ! opencode models | grep -Fx "$OPENCODE_MODEL" > /dev/null; then
+            echo "::warning::Model $OPENCODE_MODEL is not in the catalogue. Set the OPENCODE_MODEL repository variable to a model your key can use."
+          fi
+
+      - name: Run the agent
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_PROMPT" ]; then
+            PROMPT="$INPUT_PROMPT"
+          else
+            PROMPT="$COMMENT_PROMPT"
+          fi
+          opencode --standalone run --auto --model "$OPENCODE_MODEL" "$PROMPT"
+
+      - name: Commit the changes and open a pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          default_branch="${{ github.event.repository.default_branch }}"
+          git config user.name "opencode-agent"
+          git config user.email "opencode-agent@users.noreply.github.com"
+
+          if [ -n "$(git status --porcelain)" ]; then
+            git checkout -b "opencode/run-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            git add -A
+            git commit -m "OpenCode agent changes (run ${GITHUB_RUN_ID})"
+          fi
+
+          if [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/${default_branch}")" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "The agent made no changes."
+            exit 0
+          fi
+
+          branch="$(git branch --show-current)"
+          if [ "$branch" = "$default_branch" ]; then
+            branch="opencode/run-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            git checkout -b "$branch"
+          fi
+          git push -u origin "$branch"
+          pr_url="$(gh pr create --base "$default_branch" --head "$branch" \
+            --title "OpenCode agent: run ${GITHUB_RUN_ID}" \
+            --body "Automated changes produced by the OpenCode agent workflow.")"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "pr_url=$pr_url" >> "$GITHUB_OUTPUT"
+
+      - name: Report the pull request on the issue
+        if: github.event_name == 'issue_comment' && steps.pr.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh issue comment "$ISSUE_NUMBER" --body "OpenCode opened a pull request: ${{ steps.pr.outputs.pr_url }}"
