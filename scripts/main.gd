@@ -6,11 +6,13 @@ const WIDE_WIDTH := 1100.0
 
 var _simulation := Simulation.new()
 var _city_view: CityView
+var _unit_layer: UnitLayer
 var _hud: Hud
 var _incident_panel: IncidentPanel
 var _unit_panel: UnitPanel
 var _dialogue_panel: DialoguePanel
 var _dispatch_panel: DispatchPanel
+var _tactical_panel: TacticalPanel
 
 var _wide_layer: Control
 var _left_column: Control
@@ -20,6 +22,7 @@ var _layout_mode := ""
 var _selected_incident_id := -1
 var _selected_unit_id := -1
 var _incident_rows: Dictionary = {}
+var _dialogue_incident_id := -1
 
 
 func _ready() -> void:
@@ -36,6 +39,7 @@ func _process(delta: float) -> void:
 	if _simulation.running:
 		_simulation.tick(delta)
 		_refresh_clock()
+	_update_unit_layer(delta)
 
 
 func _build_ui() -> void:
@@ -43,6 +47,10 @@ func _build_ui() -> void:
 	_city_view.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_city_view.city_loaded.connect(_on_city_loaded)
 	add_child(_city_view)
+	if _city_view.camera != null:
+		_unit_layer = UnitLayer.new()
+		_unit_layer.name = "UnitLayer"
+		_city_view.camera.add_child(_unit_layer)
 
 	_wide_layer = Control.new()
 	_wide_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -75,6 +83,10 @@ func _build_ui() -> void:
 	_dispatch_panel = DispatchPanel.new()
 	_dispatch_panel.name = "Dispatch"
 	_dispatch_panel.dispatch_requested.connect(_on_dispatch_requested)
+
+	_tactical_panel = TacticalPanel.new()
+	_tactical_panel.name = "Tactical"
+	_tactical_panel.action_requested.connect(_on_action_requested)
 
 	_dialogue_panel = DialoguePanel.new()
 	_dialogue_panel.visible = false
@@ -123,7 +135,10 @@ func _on_incident_closed(incident: Incident, _report: Dictionary) -> void:
 	_incident_rows.erase(incident.id)
 	if _selected_incident_id == incident.id:
 		_selected_incident_id = -1
+		_dialogue_incident_id = -1
 		_dispatch_panel.set_incident({})
+		_tactical_panel.set_incident({})
+		_tactical_panel.set_actions([])
 		_dialogue_panel.visible = false
 	_refresh_incidents()
 	_refresh_units()
@@ -135,6 +150,7 @@ func _on_unit_changed(_unit: Unit) -> void:
 
 func _on_incident_selected(id: int) -> void:
 	_selected_incident_id = id
+	_dialogue_incident_id = -1
 	if not _simulation.incidents.has(id):
 		return
 	var incident: Incident = _simulation.incidents[id]
@@ -155,10 +171,18 @@ func _show_incident(incident: Incident) -> void:
 			var unit: Unit = _simulation.units[unit_id]
 			available.append({"id": unit.id, "name": unit.unit_name, "service": unit.service})
 	_dispatch_panel.set_available(available)
-	if incident.dialogue != null and not incident.dialogue.is_finished():
+	_tactical_panel.set_incident({
+		"id": incident.id,
+		"title": incident.definition.title,
+		"casualties": incident.casualties,
+		"water": int(incident.water_supply),
+	})
+	_tactical_panel.set_actions(_simulation.tactical_actions_for(incident.id))
+	if incident.dialogue != null and not incident.dialogue.is_finished() and _dialogue_incident_id != incident.id:
 		var choices: Array = incident.dialogue.choices()
 		_dialogue_panel.show_call(incident.dialogue.current_text(), choices)
 		_dialogue_panel.visible = true
+		_dialogue_incident_id = incident.id
 
 
 func _on_unit_selected(id: int) -> void:
@@ -169,6 +193,38 @@ func _on_dispatch_requested(unit_ids: Array[int]) -> void:
 	if _selected_incident_id >= 0:
 		_simulation.dispatch_units(_selected_incident_id, unit_ids)
 		_refresh_units()
+
+
+func _on_action_requested(action_id: String) -> void:
+	if _selected_incident_id < 0:
+		return
+	_simulation.perform_tactical_action(_selected_incident_id, action_id)
+	_refresh_units()
+	if _simulation.incidents.has(_selected_incident_id):
+		_show_incident(_simulation.incidents[_selected_incident_id])
+	else:
+		_selected_incident_id = -1
+		_tactical_panel.set_incident({})
+		_tactical_panel.set_actions([])
+
+
+func _update_unit_layer(delta: float) -> void:
+	if _unit_layer == null or _city_view == null or _city_view.camera == null:
+		return
+	var rows: Array[Dictionary] = []
+	for unit in _simulation.units.values():
+		rows.append({
+			"id": unit.id,
+			"position": unit.position,
+			"service": unit.service,
+			"state": unit.state,
+			"name": unit.unit_name,
+		})
+	_unit_layer.set_zoom_level(_city_view.camera.zoom_level())
+	_unit_layer.set_view_rect(_city_view.camera.visible_world_rect())
+	_unit_layer.set_units(rows)
+	_unit_layer.set_selected(_selected_unit_id)
+	_unit_layer.advance(delta)
 
 
 func _on_dialogue_choice(index: int) -> void:
@@ -268,7 +324,9 @@ func _place_in_columns(wide: bool) -> void:
 	_place(_incident_panel, _left_column)
 	_place(_unit_panel, _right_column)
 	_place(_dispatch_panel, _right_column)
-	_unit_panel.custom_minimum_size = Vector2(0, 220)
+	_place(_tactical_panel, _right_column)
+	_unit_panel.custom_minimum_size = Vector2(0, 180)
+	_tactical_panel.custom_minimum_size = Vector2(0, 180)
 
 
 func _place_in_narrow_tabs() -> void:
@@ -283,6 +341,7 @@ func _place_in_narrow_tabs() -> void:
 	_place(_incident_panel, _narrow_tabs)
 	_place(_unit_panel, _narrow_tabs)
 	_place(_dispatch_panel, _narrow_tabs)
+	_place(_tactical_panel, _narrow_tabs)
 
 
 func _place(panel: Control, parent: Control) -> void:

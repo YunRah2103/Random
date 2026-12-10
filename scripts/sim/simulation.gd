@@ -32,6 +32,8 @@ var dispatch: DispatchEngine
 var units: Dictionary = {}
 var stations: Array = []
 var incidents: Dictionary = {}
+var hospitals: Array[Dictionary] = []
+var traffic: TrafficSystem
 
 var rng := RandomNumberGenerator.new()
 var next_unit_id := 1
@@ -39,12 +41,14 @@ var next_incident_id := 1
 var running := false
 
 var _spawn_countdown := 8.0
+var _hospital_recovery: Array[Dictionary] = []
 
 
 func setup(city_data: CityMapData, difficulty_id: String = "normal", seed_value: int = 12345) -> bool:
 	if city_data == null:
 		return false
 	rng.seed = seed_value
+	traffic = TrafficSystem.new(seed_value + 17)
 	city = city_data
 	clock = GameClock.new()
 	difficulty = Difficulty.preset(difficulty_id)
@@ -56,6 +60,7 @@ func setup(city_data: CityMapData, difficulty_id: String = "normal", seed_value:
 	var catalog := IncidentDefinition.load_catalog(INCIDENT_CATALOG_PATH)
 	generator = IncidentGenerator.new(catalog, rng)
 	_spawn_stations()
+	_spawn_hospitals()
 	dispatch = DispatchEngine.new(network, units)
 	economy.set_unit_upkeep(25.0, units.size())
 	economy.income_per_hour = 120.0
@@ -78,6 +83,8 @@ func tick(real_seconds: float) -> void:
 	if minutes <= 0.0:
 		return
 	economy.tick(minutes)
+	traffic.update(minutes, clock.hour(), (clock.day() - 1) % 7 >= 5)
+	_tick_hospitals(minutes)
 	_tick_units(minutes)
 	_tick_incidents(minutes)
 	_spawn_countdown -= minutes
@@ -118,6 +125,74 @@ func available_units_for(incident_id: int) -> Array:
 	if not incidents.has(incident_id):
 		return []
 	return dispatch.suggest_for_incident(incidents[incident_id])
+
+
+## Counts units of each service that are actually on scene for this incident.
+func services_on_scene(incident: Incident) -> Dictionary:
+	var counts := {"police": 0, "fire": 0, "ambulance": 0}
+	for unit_id in incident.assigned_units:
+		if units.has(unit_id):
+			var unit: Unit = units[unit_id]
+			if unit.state == "on_scene" and unit.target_incident_id == incident.id:
+				counts[unit.service] = int(counts.get(unit.service, 0)) + 1
+	return counts
+
+
+func tactical_actions_for(incident_id: int) -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	if not incidents.has(incident_id):
+		return rows
+	var incident: Incident = incidents[incident_id]
+	rows = incident.available_actions(services_on_scene(incident))
+	for row in rows:
+		if row["id"] == "ambulance_transport":
+			if incident.casualties <= 0:
+				row["enabled"] = false
+				row["reason"] = "No casualties on scene"
+			elif free_hospital_beds() <= 0:
+				row["enabled"] = false
+				row["reason"] = "All hospitals at capacity"
+	return rows
+
+
+func perform_tactical_action(incident_id: int, action_id: String) -> Dictionary:
+	if not incidents.has(incident_id):
+		return {"ok": false, "message": "Unknown incident"}
+	var incident: Incident = incidents[incident_id]
+	var result := incident.perform_action(action_id, services_on_scene(incident))
+	if not bool(result.get("ok", false)):
+		return result
+	if bool(result.get("transport", false)):
+		if _transport_casualty(incident):
+			result["message"] = "Casualty transported to hospital"
+		else:
+			result["message"] = "No hospital bed or ambulance available for transport"
+	if incident.stage == "resolved":
+		_close_incident(incident)
+	else:
+		incident_updated.emit(incident)
+	notification.emit("%s: %s" % [incident.definition.title, str(result.get("message", ""))], "action")
+	return result
+
+
+func free_hospital_beds() -> int:
+	var free := 0
+	for hospital in hospitals:
+		free += maxi(0, int(hospital["capacity"]) - int(hospital["patients"]))
+	return free
+
+
+func find_nearest_hospital(position: Vector2, require_bed: bool = true) -> int:
+	var best := -1
+	var best_distance := INF
+	for hospital in hospitals:
+		if require_bed and int(hospital["patients"]) >= int(hospital["capacity"]):
+			continue
+		var distance := position.distance_squared_to(hospital["position"])
+		if distance < best_distance:
+			best_distance = distance
+			best = int(hospital["id"])
+	return best
 
 
 func incident_count() -> int:
@@ -192,9 +267,30 @@ func _spawn_stations() -> void:
 func _tick_units(minutes: float) -> void:
 	for unit in units.values():
 		var previous_state: String = unit.state
+		unit.speed_multiplier = traffic.speed_multiplier(_road_class_for(unit))
 		unit.tick(minutes, network)
+		if unit.state == "transporting" and _unit_path_complete(unit):
+			unit.state = "returning"
+			_send_unit_home(unit.id)
 		if unit.state != previous_state:
 			unit_updated.emit(unit)
+
+
+func _road_class_for(unit: Unit) -> String:
+	if unit.path.size() < 2 or unit.path_index >= unit.path.size() - 1:
+		return "default"
+	var current: int = unit.path[unit.path_index]
+	var next: int = unit.path[unit.path_index + 1]
+	for edge in network.adjacency[current]:
+		if int(edge["to"]) == next:
+			return str(edge["class"])
+	return "default"
+
+
+func _unit_path_complete(unit: Unit) -> bool:
+	if unit.path.is_empty():
+		return true
+	return unit.path_travelled >= network.path_length(unit.path)
 
 
 func _tick_incidents(minutes: float) -> void:
@@ -263,3 +359,62 @@ func _send_unit_home(unit_id: int) -> void:
 	var from_node := network.nearest_node(unit.position)
 	var to_node := network.nearest_node(station_position)
 	unit.assign_path(network.shortest_path(from_node, to_node))
+
+
+func _spawn_hospitals() -> void:
+	hospitals = []
+	_hospital_recovery = []
+	var center := city.bounds.get_center()
+	var positions: Array[Vector2] = [
+		center + Vector2(-city.bounds.size.x * 0.2, city.bounds.size.y * 0.15),
+		center + Vector2(city.bounds.size.x * 0.22, city.bounds.size.y * 0.18),
+	]
+	var names: Array[String] = ["General Hospital", "St. Mary Emergency Department"]
+	for i in positions.size():
+		var node := network.nearest_node(positions[i])
+		hospitals.append({
+			"id": i,
+			"name": names[i] if i < names.size() else "Clinic %d" % i,
+			"position": network.node_positions[node] if node >= 0 else positions[i],
+			"node": node,
+			"capacity": 12,
+			"patients": 0,
+		})
+
+
+func _transport_casualty(incident: Incident) -> bool:
+	var hospital_index := find_nearest_hospital(incident.position)
+	if hospital_index < 0:
+		return false
+	var ambulance_id := -1
+	for unit_id in incident.assigned_units:
+		if units.has(unit_id):
+			var candidate: Unit = units[unit_id]
+			if candidate.service == "ambulance" and candidate.state == "on_scene" and candidate.target_incident_id == incident.id:
+				ambulance_id = unit_id
+				break
+	if ambulance_id < 0:
+		return false
+	hospitals[hospital_index]["patients"] = int(hospitals[hospital_index]["patients"]) + 1
+	incident.casualties = maxi(0, incident.casualties - 1)
+	var unit: Unit = units[ambulance_id]
+	unit.state = "transporting"
+	unit.target_incident_id = -1
+	var from_node := network.nearest_node(unit.position)
+	var to_node: int = int(hospitals[hospital_index]["node"])
+	unit.assign_path(network.shortest_path(from_node, to_node))
+	_hospital_recovery.append({"hospital_id": hospital_index, "minutes_left": 15.0})
+	unit_updated.emit(unit)
+	return true
+
+
+func _tick_hospitals(minutes: float) -> void:
+	var remaining: Array[Dictionary] = []
+	for job in _hospital_recovery:
+		job["minutes_left"] = float(job["minutes_left"]) - minutes
+		if float(job["minutes_left"]) > 0.0:
+			remaining.append(job)
+		else:
+			var hospital: Dictionary = hospitals[int(job["hospital_id"])]
+			hospital["patients"] = maxi(0, int(hospital["patients"]) - 1)
+	_hospital_recovery = remaining

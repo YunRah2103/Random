@@ -56,6 +56,8 @@ var station_id: int = 0
 var position: Vector2 = Vector2.ZERO
 var state: String = STATE_IDLE
 var speed_kph: float = 0.0
+## External multiplier (traffic, weather) applied on top of the base speed.
+var speed_multiplier: float = 1.0
 var crew: int = 0
 var crew_max: int = 0
 var fatigue: float = 0.0
@@ -95,7 +97,7 @@ func tick(delta_minutes: float, network: RoadNetwork) -> void:
 
 func effective_speed() -> float:
 	var penalty := MAX_FATIGUE_SPEED_PENALTY * clampf(fatigue, 0.0, MAX_FATIGUE) / MAX_FATIGUE
-	return maxf(0.0, speed_kph * (1.0 - penalty))
+	return maxf(0.0, speed_kph * (1.0 - penalty) * clampf(speed_multiplier, 0.0, 1.0))
 
 
 func is_available() -> bool:

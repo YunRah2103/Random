@@ -20,27 +20,32 @@ Living backlog. `[x]` done, `[~]` in progress, `[ ]` pending. The lead updates i
 
 ## Milestone 2 - Core gameplay loop
 
-- [ ] Dispatch flow from incident list / map click, unit selection and multi-unit incidents
-- [ ] Police tactics: pursuit, arrest, search, roadblock, cordon, specialist units
-- [ ] Fire tactics: spreading fire, rescue, water management, equipment
-- [ ] Ambulance: triage, treatment, hospital transport, capacity
-- [ ] Personnel: individual crew, skills, equipment, fatigue and rest
-- [ ] Incident evolution driven by player decisions and response time
+- [x] Dispatch flow from incident list, unit selection, multi-unit dispatch of the required services
+- [x] Police tactics: search, pursuit, arrest, roadblock, cordon (gated by units on scene + cooldowns)
+- [x] Fire tactics: water line with water supply, hydrant refill, rescue, ventilation
+- [x] Ambulance: triage, stabilise, hospital transport with hospital capacity and bed recovery
+- [x] Incident evolution driven by player actions (danger, progress, flags, casualties)
+- [x] Traffic and weather affecting unit speed (hour-of-day congestion, rain/fog/storm)
+- [x] Animated unit markers with pulsing emergency lights on the map
+- [~] Spatial index module ready (`SpatialIndex`, tested) - renderer/dispatch integration pending
+- [~] Career/sandbox mode module ready (`GameModes`, tested) - menu integration pending
+- [ ] Individual crew members, skills, equipment and fatigue (unit-level fatigue exists)
 - [ ] Budgets, recruitment, equipment shop and training
-- [ ] Career shifts, sandbox and difficulty settings
+- [ ] Career shift UI, sandbox settings UI and save-slot menu
+- [ ] Specialist units and heavier police/fire command (helicopter, SWAT, ladder platforms)
 
 ## Milestone 3 - Content and polish
 
-- [ ] 30+ incident types, several cities, day/night lighting
-- [ ] Animated vehicles, emergency lights, traffic and weather
-- [ ] Interactive call dialogue with voice-over text styling and branching outcomes
+- [ ] 30+ incident types, more cities, day/night lighting
+- [ ] Animated vehicles on roads (not just markers), traffic jams and weather visuals
+- [ ] Interactive call dialogue with branching outcomes wired into every panel
 - [ ] Save slots and autosave, pause menu, settings (audio, controls, touch scaling)
 - [ ] Tutorial / first shift onboarding
 
 ## Milestone 4 - Performance and hardening
 
-- [ ] Spatial partitioning for units/incidents, cached routing metrics
 - [ ] Worker-thread pathfinding with a safe main-thread queue
+- [ ] Spatial partitioning wired into map culling and unit queries
 - [ ] 60 FPS budget on desktop, memory budget, map LOD tests
-- [ ] Integration tests for the full loop, export smoke tests on all three platforms
+- [ ] Export smoke tests on all three platforms (CI does this on every PR)
 - [ ] Playtest checklist and balance pass
