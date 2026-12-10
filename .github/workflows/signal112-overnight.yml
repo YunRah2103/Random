@@ -1,0 +1,313 @@
+name: SIGNAL 112 Overnight
+on:
+  push:
+    branches: [signal112-overnight]
+    paths: ['.github/workflows/signal112-overnight.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: signal112-overnight
+  cancel-in-progress: false
+env:
+  GODOT_VERSION: "4.7.2"
+jobs:
+  design:
+    name: Overnight design and redevelopment
+    runs-on: ubuntu-latest
+    timeout-minutes: 220
+    outputs:
+      stop: ${{ steps.stop.outputs.stop }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: signal112-overnight
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: ./.github/actions/setup-godot
+        with:
+          export-templates: "true"
+      - name: Install agent and visual testing utilities
+        run: |
+          npm install -g @opencode/cli
+          if ! command -v xvfb-run >/dev/null || ! command -v xdotool >/dev/null || ! command -v import >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y xvfb xdotool imagemagick
+          fi
+      - name: Verify free model credential
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPEN_CODE_API_KEY }}
+        run: |
+          test -n "$OPENCODE_API_KEY" || { echo "::error::Missing OPEN_CODE_API_KEY"; exit 1; }
+      - name: Develop audit-mobile
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPEN_CODE_API_KEY }}
+          STAGE_TASK: "Inspect the current UI and gameplay; launch up to 10 parallel subagents with disjoint files and a shared design system. Prioritise actual reference research, mobile root cause, map, first-call loop. Integrate and test the highest-impact fixes now; do not spend the stage merely planning."
+        run: bash .github/overnight-stage.sh agent audit-mobile
+      - name: Verify and save audit-mobile
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/overnight-stage.sh checkpoint audit-mobile
+      - name: Develop touch-loop
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPEN_CODE_API_KEY }}
+          STAGE_TASK: "Rebuild and verify the phone-first emergency call to dispatch to tactical resolution loop. Large readable controls and dependable touch, portrait and landscape. Use real UI input tests and improve feedback; focus on one city and a complete enjoyable shift."
+        run: bash .github/overnight-stage.sh agent touch-loop
+      - name: Verify and save touch-loop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/overnight-stage.sh checkpoint touch-loop
+      - name: Develop map-art
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPEN_CODE_API_KEY }}
+          STAGE_TASK: "Major cartography and graphics overhaul with original cohesive vehicle artwork, roads, buildings, readable labels, selection, routes, incident effects and map layers. Inspect screenshots at multiple zooms; retain rendering performance."
+        run: bash .github/overnight-stage.sh agent map-art
+      - name: Verify and save map-art
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/overnight-stage.sh checkpoint map-art
+      - name: Develop gameplay
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPEN_CODE_API_KEY }}
+          STAGE_TASK: "Make emergencies engaging, with pacing, visible tactical consequences, meaningful multi-service coordination, manual orders and sensible rewards. Improve audio and interaction feedback. Integrate with the new UI, not disconnected modules."
+        run: bash .github/overnight-stage.sh agent gameplay
+      - name: Verify and save gameplay
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/overnight-stage.sh checkpoint gameplay
+      - name: Record free-model stopping condition
+        id: stop
+        if: ${{ always() }}
+        run: |
+          if [ -f "$RUNNER_TEMP/signal112-overnight/stop" ]; then
+            echo "stop=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "stop=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload validation diagnostics
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: overnight-design-validation
+          path: |
+            ${{ runner.temp }}/signal112-overnight/import-*.log
+            ${{ runner.temp }}/signal112-overnight/tests-*.log
+            ${{ runner.temp }}/signal112-overnight/boot-*.log
+          if-no-files-found: ignore
+          retention-days: 14
+  polish:
+    name: Overnight integration and playtest
+    runs-on: ubuntu-latest
+    timeout-minutes: 220
+    needs: design
+    if: ${{ !cancelled() && needs.design.outputs.stop != 'true' }}
+    outputs:
+      stop: ${{ steps.stop.outputs.stop }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: signal112-overnight
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: ./.github/actions/setup-godot
+        with:
+          export-templates: "true"
+      - name: Install agent and visual testing utilities
+        run: |
+          npm install -g @opencode/cli
+          if ! command -v xvfb-run >/dev/null || ! command -v xdotool >/dev/null || ! command -v import >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y xvfb xdotool imagemagick
+          fi
+      - name: Verify free model credential
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPEN_CODE_API_KEY }}
+        run: |
+          test -n "$OPENCODE_API_KEY" || { echo "::error::Missing OPEN_CODE_API_KEY"; exit 1; }
+      - name: Develop integration
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPEN_CODE_API_KEY }}
+          STAGE_TASK: "Inspect all previous checkpoints. Unify mobile/desktop presentation, remove clutter, fix inconsistent controls, finish actual player-facing integration. Create an interactive tutorial with a guided call and dispatch."
+        run: bash .github/overnight-stage.sh agent integration
+      - name: Verify and save integration
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/overnight-stage.sh checkpoint integration
+      - name: Develop playtest
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPEN_CODE_API_KEY }}
+          STAGE_TASK: "Independent QA: run a complete scripted shift with UI input, capture and inspect phone portrait/landscape and desktop screenshots using Xvfb, record concrete defects and fix blockers. Do not claim physical Android verification."
+        run: bash .github/overnight-stage.sh agent playtest
+      - name: Verify and save playtest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/overnight-stage.sh checkpoint playtest
+      - name: Develop refine
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPEN_CODE_API_KEY }}
+          STAGE_TASK: "Repeat the visual and gameplay review; improve design, pacing, clarity, audio and performance. Prioritise owner complaints. Fix regressions and test save/load, pause and navigation."
+        run: bash .github/overnight-stage.sh agent refine
+      - name: Verify and save refine
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/overnight-stage.sh checkpoint refine
+      - name: Develop release
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPEN_CODE_API_KEY }}
+          STAGE_TASK: "Final quality gate: actual interaction tests, screenshots, benchmark where possible, verify game code and exports, document honest remaining issues and version changes. Prioritise a polished playable build over new features."
+        run: bash .github/overnight-stage.sh agent release
+      - name: Verify and save release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/overnight-stage.sh checkpoint release
+      - name: Record free-model stopping condition
+        id: stop
+        if: ${{ always() }}
+        run: |
+          if [ -f "$RUNNER_TEMP/signal112-overnight/stop" ]; then
+            echo "stop=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "stop=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload validation diagnostics
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: overnight-polish-validation
+          path: |
+            ${{ runner.temp }}/signal112-overnight/import-*.log
+            ${{ runner.temp }}/signal112-overnight/tests-*.log
+            ${{ runner.temp }}/signal112-overnight/boot-*.log
+          if-no-files-found: ignore
+          retention-days: 14
+  test:
+    needs: [design, polish]
+    if: ${{ !cancelled() }}
+    name: Import, unit tests and boot smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: signal112-overnight
+          persist-credentials: false
+      - uses: ./.github/actions/setup-godot
+        with:
+          godot-version: ${{ env.GODOT_VERSION }}
+      - name: Import project
+        run: godot --headless --path . --import
+      - name: Run unit tests
+        run: |
+          set -o pipefail
+          godot --headless --path . -s tests/run_tests.gd 2>&1 | tee tests.log
+          if grep -E "SCRIPT ERROR|Parse Error" tests.log; then
+            echo "::error::GDScript errors occurred during the test run"
+            exit 1
+          fi
+      - name: Boot the main scene
+        run: |
+          set -o pipefail
+          godot --headless --path . --quit-after 60 2>&1 | tee boot.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:" boot.log; then
+            echo "::error::The main scene booted with errors"
+            exit 1
+          fi
+
+  export:
+    name: Export ${{ matrix.name }}
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            preset: Windows Desktop
+            mode: release
+            export_path: build/windows/Random.exe
+            output_dir: build/windows
+            artifact: signal112-overnight-windows
+          - name: Web
+            preset: Web
+            mode: release
+            export_path: build/web/index.html
+            output_dir: build/web
+            artifact: signal112-overnight-web
+          - name: Android
+            preset: Android
+            mode: debug
+            export_path: build/android/Random.apk
+            output_dir: build/android
+            artifact: signal112-overnight-android
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: signal112-overnight
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        if: matrix.name == 'Android'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        if: matrix.name == 'Android'
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK packages
+        if: matrix.name == 'Android'
+        run: sdkmanager --install "platform-tools" "build-tools;35.0.1" "platforms;android-35"
+
+      - uses: ./.github/actions/setup-godot
+        with:
+          godot-version: ${{ env.GODOT_VERSION }}
+
+      - name: Point Godot at the Android SDK and JDK
+        if: matrix.name == 'Android'
+        run: |
+          mkdir -p "$HOME/.config/godot"
+          minor="${GODOT_VERSION%.*}"
+          {
+            echo '[gd_resource type="EditorSettings" format=3]'
+            echo ''
+            echo '[resource]'
+            echo "export/android/android_sdk_path = \"$ANDROID_SDK_ROOT\""
+            echo "export/android/java_sdk_path = \"$JAVA_HOME\""
+          } > "$HOME/.config/godot/editor_settings-${minor}.tres"
+
+      - name: Create an Android debug keystore
+        if: matrix.name == 'Android'
+        run: |
+          mkdir -p "$HOME/.android"
+          keytool -keyalg RSA -genkeypair -alias androiddebugkey \
+            -keypass android -keystore "$HOME/.android/debug.keystore" \
+            -storepass android -dname "CN=Android Debug,O=Android,C=US" \
+            -validity 9999 -storetype PKCS12
+          {
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/.android/debug.keystore"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android"
+          } >> "$GITHUB_ENV"
+
+      - name: Import project
+        run: godot --headless --path . --import
+
+      - name: Export ${{ matrix.name }}
+        run: |
+          mkdir -p "${{ matrix.output_dir }}"
+          godot --headless --path . --export-${{ matrix.mode }} "${{ matrix.preset }}" "${{ matrix.export_path }}"
+
+      - name: Upload ${{ matrix.name }} artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.output_dir }}
+          if-no-files-found: error
+          retention-days: 14
