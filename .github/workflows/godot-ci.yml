@@ -28,9 +28,21 @@ jobs:
       - name: Import project
         run: godot --headless --path . --import
       - name: Run unit tests
-        run: godot --headless --path . -s tests/run_tests.gd
+        run: |
+          set -o pipefail
+          godot --headless --path . -s tests/run_tests.gd 2>&1 | tee tests.log
+          if grep -E "SCRIPT ERROR|Parse Error" tests.log; then
+            echo "::error::GDScript errors occurred during the test run"
+            exit 1
+          fi
       - name: Boot the main scene
-        run: godot --headless --path . --quit-after 5
+        run: |
+          set -o pipefail
+          godot --headless --path . --quit-after 60 2>&1 | tee boot.log
+          if grep -E "SCRIPT ERROR|Parse Error|ERROR:" boot.log; then
+            echo "::error::The main scene booted with errors"
+            exit 1
+          fi
 
   export:
     name: Export ${{ matrix.name }}

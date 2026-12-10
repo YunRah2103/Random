@@ -1,23 +1,293 @@
 extends Control
-## Starter screen: proves the project boots and input works on every export target.
+## Game shell: builds the map view, HUD and side panels, owns the Simulation and wires the UI.
 
-@onready var _counter_label: Label = %CounterLabel
-@onready var _click_button: Button = %ClickButton
+const NARROW_WIDTH := 720.0
+const WIDE_WIDTH := 1100.0
 
-var _state := GameState.new()
-var _clicks := 0
+var _simulation := Simulation.new()
+var _city_view: CityView
+var _hud: Hud
+var _incident_panel: IncidentPanel
+var _unit_panel: UnitPanel
+var _dialogue_panel: DialoguePanel
+var _dispatch_panel: DispatchPanel
+
+var _wide_layer: Control
+var _left_column: Control
+var _right_column: VBoxContainer
+var _narrow_tabs: TabContainer
+var _layout_mode := ""
+var _selected_incident_id := -1
+var _selected_unit_id := -1
+var _incident_rows: Dictionary = {}
 
 
 func _ready() -> void:
-	_click_button.pressed.connect(_on_click)
-	_refresh()
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	theme = UiTheme.create()
+	_build_ui()
+	_connect_simulation()
+	resized.connect(_apply_layout)
+	_apply_layout()
+	_load_city()
 
 
-func _on_click() -> void:
-	_clicks += 1
-	_state.add_score(10)
-	_refresh()
+func _process(delta: float) -> void:
+	if _simulation.running:
+		_simulation.tick(delta)
+		_refresh_clock()
 
 
-func _refresh() -> void:
-	_counter_label.text = "Clicks: %d  |  Score: %d" % [_clicks, _state.score]
+func _build_ui() -> void:
+	_city_view = CityView.new()
+	_city_view.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_city_view.city_loaded.connect(_on_city_loaded)
+	add_child(_city_view)
+
+	_wide_layer = Control.new()
+	_wide_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_wide_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_wide_layer)
+
+	_left_column = Control.new()
+	_left_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wide_layer.add_child(_left_column)
+
+	_right_column = VBoxContainer.new()
+	_right_column.add_theme_constant_override("separation", 8)
+	_wide_layer.add_child(_right_column)
+
+	_hud = Hud.new()
+	_hud.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_hud.offset_bottom = 56
+	add_child(_hud)
+	_hud.speed_changed.connect(_on_speed_changed)
+	_hud.pause_toggled.connect(_on_pause_toggled)
+
+	_incident_panel = IncidentPanel.new()
+	_incident_panel.name = "Calls"
+	_incident_panel.incident_selected.connect(_on_incident_selected)
+
+	_unit_panel = UnitPanel.new()
+	_unit_panel.name = "Units"
+	_unit_panel.unit_selected.connect(_on_unit_selected)
+
+	_dispatch_panel = DispatchPanel.new()
+	_dispatch_panel.name = "Dispatch"
+	_dispatch_panel.dispatch_requested.connect(_on_dispatch_requested)
+
+	_dialogue_panel = DialoguePanel.new()
+	_dialogue_panel.visible = false
+	_dialogue_panel.choice_selected.connect(_on_dialogue_choice)
+	add_child(_dialogue_panel)
+
+
+func _load_city() -> void:
+	if not _city_view.load_city(Simulation.CITY_PATH):
+		_on_city_loaded(CityMapData.generate_synthetic())
+
+
+func _on_city_loaded(city: CityMapData) -> void:
+	var ok := _simulation.setup(city, "normal")
+	if ok:
+		_simulation.start()
+		_hud.set_shift_goal("Shift goal: resolve 5 incidents", 0.0)
+		_refresh_incidents()
+		_refresh_units()
+	else:
+		_hud.set_shift_goal("City loaded, but the road network could not be built", 0.0)
+
+
+func _connect_simulation() -> void:
+	_simulation.incident_created.connect(_on_incident_changed)
+	_simulation.incident_updated.connect(_on_incident_changed)
+	_simulation.incident_closed.connect(_on_incident_closed)
+	_simulation.unit_updated.connect(_on_unit_changed)
+	_simulation.money_changed.connect(_hud.set_money)
+	_simulation.reputation_changed.connect(_hud.set_reputation)
+
+
+func _refresh_clock() -> void:
+	if _simulation.clock:
+		_hud.set_clock_text(_simulation.clock.time_string())
+
+
+func _on_incident_changed(incident: Incident) -> void:
+	_incident_rows[incident.id] = _incident_row(incident)
+	_refresh_incidents()
+	if incident.id == _selected_incident_id:
+		_show_incident(incident)
+
+
+func _on_incident_closed(incident: Incident, _report: Dictionary) -> void:
+	_incident_rows.erase(incident.id)
+	if _selected_incident_id == incident.id:
+		_selected_incident_id = -1
+		_dispatch_panel.set_incident({})
+		_dialogue_panel.visible = false
+	_refresh_incidents()
+	_refresh_units()
+
+
+func _on_unit_changed(_unit: Unit) -> void:
+	_refresh_units()
+
+
+func _on_incident_selected(id: int) -> void:
+	_selected_incident_id = id
+	if not _simulation.incidents.has(id):
+		return
+	var incident: Incident = _simulation.incidents[id]
+	_show_incident(incident)
+
+
+func _show_incident(incident: Incident) -> void:
+	_dispatch_panel.set_incident({
+		"id": incident.id,
+		"title": incident.definition.title,
+		"severity": incident.severity,
+		"services": incident.definition.services,
+		"stage": incident.stage,
+	})
+	var available: Array = []
+	for unit_id in _simulation.available_units_for(incident.id):
+		if _simulation.units.has(unit_id):
+			var unit: Unit = _simulation.units[unit_id]
+			available.append({"id": unit.id, "name": unit.unit_name, "service": unit.service})
+	_dispatch_panel.set_available(available)
+	if incident.dialogue != null and not incident.dialogue.is_finished():
+		var choices: Array = incident.dialogue.choices()
+		_dialogue_panel.show_call(incident.dialogue.current_text(), choices)
+		_dialogue_panel.visible = true
+
+
+func _on_unit_selected(id: int) -> void:
+	_selected_unit_id = id
+
+
+func _on_dispatch_requested(unit_ids: Array[int]) -> void:
+	if _selected_incident_id >= 0:
+		_simulation.dispatch_units(_selected_incident_id, unit_ids)
+		_refresh_units()
+
+
+func _on_dialogue_choice(index: int) -> void:
+	if _selected_incident_id < 0:
+		return
+	var node := _simulation.answer_call(_selected_incident_id, index)
+	if node.is_empty() or _is_dialogue_finished(_selected_incident_id):
+		_dialogue_panel.close_panel()
+		_dialogue_panel.visible = false
+	else:
+		_dialogue_panel.show_call(str(node.get("text", "")), node.get("choices", []))
+
+
+func _is_dialogue_finished(incident_id: int) -> bool:
+	if not _simulation.incidents.has(incident_id):
+		return true
+	var incident: Incident = _simulation.incidents[incident_id]
+	return incident.dialogue == null or incident.dialogue.is_finished()
+
+
+func _on_speed_changed(speed: float) -> void:
+	if _simulation.clock:
+		_simulation.clock.set_speed(speed)
+
+
+func _on_pause_toggled() -> void:
+	if _simulation.clock:
+		_simulation.clock.toggle_pause()
+
+
+func _refresh_incidents() -> void:
+	var rows: Array[Dictionary] = []
+	for row in _incident_rows.values():
+		rows.append(row)
+	_incident_panel.set_incidents(rows)
+
+
+func _refresh_units() -> void:
+	var rows: Array[Dictionary] = []
+	for unit in _simulation.units.values():
+		rows.append({
+			"id": unit.id,
+			"name": unit.unit_name,
+			"service": unit.service,
+			"state": unit.state,
+			"crew": unit.crew,
+			"fatigue": unit.fatigue,
+		})
+	_unit_panel.set_units(rows)
+
+
+func _incident_row(incident: Incident) -> Dictionary:
+	return {
+		"id": incident.id,
+		"title": incident.definition.title,
+		"severity": incident.severity,
+		"district": _simulation.city.district_at(incident.position) if _simulation.city else "",
+		"elapsed": int(incident.elapsed_minutes),
+		"services": incident.definition.services,
+		"stage": incident.stage,
+	}
+
+
+func _apply_layout() -> void:
+	var width := size.x
+	var mode := "wide"
+	if width < NARROW_WIDTH:
+		mode = "narrow"
+	elif width < WIDE_WIDTH:
+		mode = "medium"
+	if mode == _layout_mode:
+		return
+	_layout_mode = mode
+	for panel in [_incident_panel, _unit_panel, _dispatch_panel]:
+		panel.layout_mode_for_width(width)
+	_hud.layout_mode_for_width(width)
+	if mode == "narrow":
+		_place_in_narrow_tabs()
+	else:
+		_place_in_columns(mode == "wide")
+
+
+func _place_in_columns(wide: bool) -> void:
+	if _narrow_tabs != null:
+		_narrow_tabs.visible = false
+	_wide_layer.visible = true
+	_left_column.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+	_left_column.offset_left = 8
+	_left_column.offset_top = 64
+	_left_column.offset_bottom = -8
+	_left_column.offset_right = 8 + (320.0 if wide else 280.0)
+	_right_column.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
+	_right_column.offset_left = -(360.0 if wide else 300.0)
+	_right_column.offset_right = -8
+	_right_column.offset_top = 64
+	_right_column.offset_bottom = -8
+	_place(_incident_panel, _left_column)
+	_place(_unit_panel, _right_column)
+	_place(_dispatch_panel, _right_column)
+	_unit_panel.custom_minimum_size = Vector2(0, 220)
+
+
+func _place_in_narrow_tabs() -> void:
+	_wide_layer.visible = false
+	if _narrow_tabs == null:
+		_narrow_tabs = TabContainer.new()
+		add_child(_narrow_tabs)
+		move_child(_narrow_tabs, _dialogue_panel.get_index())
+	_narrow_tabs.visible = true
+	_narrow_tabs.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_narrow_tabs.offset_top = -size.y * 0.45
+	_place(_incident_panel, _narrow_tabs)
+	_place(_unit_panel, _narrow_tabs)
+	_place(_dispatch_panel, _narrow_tabs)
+
+
+func _place(panel: Control, parent: Control) -> void:
+	if panel.get_parent() == parent:
+		return
+	if panel.get_parent() != null:
+		panel.get_parent().remove_child(panel)
+	parent.add_child(panel)

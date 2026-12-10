@@ -1,0 +1,114 @@
+class_name DialoguePanel
+extends UiPanel
+## Caller dialogue popup: caller text, branching choice buttons and a close button.
+
+signal choice_selected(index: int)
+
+var _frame: PanelContainer
+var _caller_label: Label
+var _choices_box: VBoxContainer
+var _pending_call: Dictionary = {}
+
+
+func _build_ui() -> void:
+	custom_minimum_size = Vector2(320.0, 180.0)
+	visible = false
+
+	_frame = PanelContainer.new()
+	_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_frame.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_frame)
+
+	var root := VBoxContainer.new()
+	root.add_theme_constant_override("separation", UiTheme.SPACE_MD)
+	_frame.add_child(root)
+
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", UiTheme.SPACE_SM)
+	root.add_child(header)
+	header.add_child(_section_label("Incoming call"))
+	header.add_child(_spacer())
+
+	var close_button := Button.new()
+	close_button.text = "X"
+	close_button.tooltip_text = "Close call"
+	close_button.focus_mode = Control.FOCUS_ALL
+	close_button.custom_minimum_size = Vector2(MIN_TOUCH_SIZE, MIN_TOUCH_SIZE)
+	close_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	close_button.pressed.connect(close_panel)
+	header.add_child(close_button)
+
+	_caller_label = _label("", UiTheme.FONT_SIZE_MD, UiTheme.TEXT)
+	_caller_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_caller_label.custom_minimum_size = Vector2(0.0, 48.0)
+	root.add_child(_caller_label)
+
+	_choices_box = VBoxContainer.new()
+	_choices_box.add_theme_constant_override("separation", UiTheme.SPACE_XS)
+	_choices_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root.add_child(_choices_box)
+
+	_apply_pending_call()
+
+
+func show_call(text: String, choices: Array[Dictionary]) -> void:
+	if _choices_box == null:
+		_pending_call = {"text": text, "choices": choices}
+		return
+	_caller_label.text = text
+	_clear_children(_choices_box)
+	for index in choices.size():
+		var choice := choices[index]
+		var button := Button.new()
+		button.text = str(choice.get("text", "Option %d" % (index + 1)))
+		button.tooltip_text = button.text
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.clip_text = true
+		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		button.focus_mode = Control.FOCUS_ALL
+		button.custom_minimum_size = Vector2(0.0, MIN_TOUCH_SIZE)
+		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		button.pressed.connect(_on_choice_pressed.bind(index))
+		_choices_box.add_child(button)
+	if choices.is_empty():
+		var empty := _label("No response options.", UiTheme.FONT_SIZE_SM, UiTheme.MUTED)
+		_choices_box.add_child(empty)
+	visible = true
+	if is_inside_tree() and _choices_box.get_child_count() > 0:
+		var first := _choices_box.get_child(0)
+		if first is Button:
+			(first as Button).grab_focus()
+
+
+func close_panel() -> void:
+	visible = false
+
+
+func _apply_pending_call() -> void:
+	if _pending_call.is_empty():
+		return
+	var text := str(_pending_call.get("text", ""))
+	var choices: Array[Dictionary] = []
+	var raw: Variant = _pending_call.get("choices", [])
+	if typeof(raw) == TYPE_ARRAY:
+		var items: Array = raw
+		for item in items:
+			if typeof(item) == TYPE_DICTIONARY:
+				var choice: Dictionary = item
+				choices.append(choice)
+	_pending_call.clear()
+	show_call(text, choices)
+
+
+func _on_choice_pressed(index: int) -> void:
+	choice_selected.emit(index)
+
+
+func _on_layout_mode_changed(mode: String) -> void:
+	if _caller_label == null:
+		return
+	var font_size := UiTheme.FONT_SIZE_SM if mode == "narrow" else UiTheme.FONT_SIZE_MD
+	_caller_label.add_theme_font_size_override("font_size", font_size)
+	for child in _choices_box.get_children():
+		if child is Button:
+			(child as Button).add_theme_font_size_override("font_size", font_size)

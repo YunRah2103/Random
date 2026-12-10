@@ -1,0 +1,211 @@
+class_name RoadNetwork
+extends RefCounted
+## Road graph built from city polylines. Provides nearest-node lookup on a spatial grid,
+## A* shortest paths with an LRU cache, and helpers to place units along a path.
+
+const DEFAULT_SNAP_DISTANCE := 18.0
+const MAX_CACHE_ENTRIES := 512
+const MAX_SPEED_KPH := 100.0
+
+const ROAD_SPEEDS := {
+	"motorway": 100.0, "trunk": 80.0, "primary": 60.0, "secondary": 50.0,
+	"tertiary": 40.0, "residential": 30.0, "unclassified": 30.0,
+	"service": 20.0, "living_street": 15.0,
+}
+
+var node_positions := PackedVector2Array()
+var adjacency: Array = []
+var edge_count: int = 0
+
+var _grid: Dictionary = {}
+var _grid_cell: float = 64.0
+var _path_cache: Dictionary = {}
+var _cache_keys: Array[String] = []
+
+
+func build_from_city(city: CityMapData, snap_distance: float = DEFAULT_SNAP_DISTANCE) -> void:
+	node_positions = PackedVector2Array()
+	adjacency = []
+	edge_count = 0
+	_grid.clear()
+	clear_cache()
+	for road in city.roads:
+		var points: PackedVector2Array = road["points"]
+		var speed := speed_for_class(str(road["class"]))
+		var road_class := str(road["class"])
+		var previous := -1
+		for point in points:
+			var index := _get_or_add_node(point, snap_distance)
+			if previous >= 0 and index != previous:
+				_add_edge(previous, index, speed, road_class)
+			previous = index
+
+
+func is_built() -> bool:
+	return not node_positions.is_empty() and not adjacency.is_empty()
+
+
+func node_count() -> int:
+	return node_positions.size()
+
+
+static func speed_for_class(road_class: String) -> float:
+	return float(ROAD_SPEEDS.get(road_class, 25.0))
+
+
+func nearest_node(point: Vector2) -> int:
+	if node_positions.is_empty():
+		return -1
+	var cell := Vector2i(floori(point.x / _grid_cell), floori(point.y / _grid_cell))
+	var best := -1
+	var best_distance := INF
+	for radius in range(0, 16):
+		for dx in range(-radius, radius + 1):
+			for dy in range(-radius, radius + 1):
+				if maxi(absi(dx), absi(dy)) != radius:
+					continue
+				var key := cell + Vector2i(dx, dy)
+				if not _grid.has(key):
+					continue
+				for index in _grid[key]:
+					var distance := node_positions[index].distance_squared_to(point)
+					if distance < best_distance:
+						best_distance = distance
+						best = index
+		if best >= 0:
+			break
+	return best
+
+
+func shortest_path(from_node: int, to_node: int) -> PackedInt32Array:
+	if from_node < 0 or to_node < 0 or from_node >= node_positions.size() or to_node >= node_positions.size():
+		return PackedInt32Array()
+	if from_node == to_node:
+		return PackedInt32Array([from_node])
+	var key := "%d:%d" % [from_node, to_node]
+	if _path_cache.has(key):
+		return _path_cache[key]
+
+	var target := node_positions[to_node]
+	var open: Array[int] = [from_node]
+	var g_score := {from_node: 0.0}
+	var came_from := {}
+	var closed := {}
+
+	while not open.is_empty():
+		var best_index := 0
+		var best_f := INF
+		for i in open.size():
+			var node: int = open[i]
+			var f: float = g_score[node] + _heuristic(node, target)
+			if f < best_f:
+				best_f = f
+				best_index = i
+		var current: int = open[best_index]
+		open.remove_at(best_index)
+		if current == to_node:
+			var path := PackedInt32Array()
+			var walk := to_node
+			while walk != from_node:
+				path.insert(0, walk)
+				walk = came_from[walk]
+			path.insert(0, from_node)
+			_cache_path(key, path)
+			return path
+		closed[current] = true
+		for edge in adjacency[current]:
+			var neighbour: int = edge["to"]
+			if closed.has(neighbour):
+				continue
+			var cost: float = g_score[current] + float(edge["length"]) * 3.6 / float(edge["speed"])
+			if not g_score.has(neighbour) or cost < g_score[neighbour]:
+				g_score[neighbour] = cost
+				came_from[neighbour] = current
+				if not open.has(neighbour):
+					open.append(neighbour)
+	return PackedInt32Array()
+
+
+func path_length(path: PackedInt32Array) -> float:
+	var total := 0.0
+	for i in range(path.size() - 1):
+		total += node_positions[path[i]].distance_to(node_positions[path[i + 1]])
+	return total
+
+
+func path_position(path: PackedInt32Array, travelled: float) -> Vector2:
+	if path.is_empty():
+		return Vector2.ZERO
+	var remaining := maxf(0.0, travelled)
+	for i in range(path.size() - 1):
+		var a := node_positions[path[i]]
+		var b := node_positions[path[i + 1]]
+		var segment := a.distance_to(b)
+		if remaining <= segment and segment > 0.0:
+			return a.lerp(b, remaining / segment)
+		remaining -= segment
+	return node_positions[path[path.size() - 1]]
+
+
+func edge_speed(a: int, b: int) -> float:
+	if a < 0 or a >= adjacency.size():
+		return 0.0
+	for edge in adjacency[a]:
+		if int(edge["to"]) == b:
+			return float(edge["speed"])
+	return 0.0
+
+
+func clear_cache() -> void:
+	_path_cache.clear()
+	_cache_keys.clear()
+
+
+func cache_size() -> int:
+	return _path_cache.size()
+
+
+func _heuristic(node: int, target: Vector2) -> float:
+	return node_positions[node].distance_to(target) / (MAX_SPEED_KPH / 3.6)
+
+
+func _cache_path(key: String, path: PackedInt32Array) -> void:
+	_path_cache[key] = path
+	_cache_keys.append(key)
+	while _cache_keys.size() > MAX_CACHE_ENTRIES:
+		_path_cache.erase(_cache_keys.pop_front())
+
+
+func _get_or_add_node(position: Vector2, snap_distance: float) -> int:
+	var cell := Vector2i(floori(position.x / _grid_cell), floori(position.y / _grid_cell))
+	var best := -1
+	var best_distance := snap_distance
+	for dx in range(-1, 2):
+		for dy in range(-1, 2):
+			var key := cell + Vector2i(dx, dy)
+			if not _grid.has(key):
+				continue
+			for index in _grid[key]:
+				var distance := node_positions[index].distance_to(position)
+				if distance <= best_distance:
+					best_distance = distance
+					best = index
+	if best >= 0:
+		return best
+	var index := node_positions.size()
+	node_positions.append(position)
+	adjacency.append([])
+	if not _grid.has(cell):
+		_grid[cell] = []
+	_grid[cell].append(index)
+	return index
+
+
+func _add_edge(a: int, b: int, speed: float, road_class: String) -> void:
+	for edge in adjacency[a]:
+		if int(edge["to"]) == b:
+			return
+	var length := node_positions[a].distance_to(node_positions[b])
+	adjacency[a].append({"to": b, "speed": speed, "length": length, "class": road_class})
+	adjacency[b].append({"to": a, "speed": speed, "length": length, "class": road_class})
+	edge_count += 1
