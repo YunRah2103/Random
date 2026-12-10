@@ -2662,6 +2662,7613 @@
 					"choices": []
 				}
 			}
+		},
+		{
+			"id": "asthma_attack_site",
+			"kind": "medical",
+			"title": "Asthma attack on scaffolding",
+			"weight": 1.2,
+			"services": [
+				"ambulance",
+				"fire"
+			],
+			"required_units": 2,
+			"base_resolve_minutes": 14,
+			"deterioration_rate": 2.6,
+			"dialogue": {
+				"start": {
+					"text": "Foreman at a construction site: a worker is having a severe asthma attack on the scaffolding, wheezing and panicking.",
+					"choices": [
+						{
+							"text": "Ask if he has an inhaler",
+							"next": "inhaler"
+						},
+						{
+							"text": "Dispatch an ambulance",
+							"next": "dispatch",
+							"set": {
+								"ambulance_dispatched": true
+							}
+						}
+					]
+				},
+				"inhaler": {
+					"text": "He has an inhaler but his hands are shaking and he dropped it.",
+					"choices": [
+						{
+							"text": "Tell a colleague to pick it up and help him",
+							"next": "help",
+							"set": {
+								"inhaler_assisted": true
+							}
+						},
+						{
+							"text": "Send an ambulance now",
+							"next": "dispatch",
+							"set": {
+								"ambulance_dispatched": true
+							}
+						}
+					]
+				},
+				"help": {
+					"text": "He took two puffs but he is getting worse, lips turning grey.",
+					"choices": [
+						{
+							"text": "Ask them to get him off the scaffolding",
+							"next": "ground",
+							"set": {
+								"moved_to_ground": true
+							}
+						},
+						{
+							"text": "Dispatch a fire ladder for access",
+							"next": "dispatch",
+							"set": {
+								"fire_requested": true
+							}
+						}
+					]
+				},
+				"ground": {
+					"text": "They are lowering him down the ladder, he can barely breathe.",
+					"choices": [
+						{
+							"text": "Keep him upright and calm",
+							"next": "calm",
+							"set": {
+								"caller_coached": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Ambulance rolling; the site gate code is 4412. Fire is sending a ladder truck in case he cannot get down.",
+					"choices": [
+						{
+							"text": "Confirm the gate code with the caller",
+							"next": "gate",
+							"set": {
+								"gate_code_known": true
+							}
+						},
+						{
+							"text": "Ask if he is conscious",
+							"next": "conscious"
+						}
+					]
+				},
+				"gate": {
+					"text": "The foreman will have someone at the gate with the code.",
+					"choices": []
+				},
+				"conscious": {
+					"text": "He is conscious but exhausted, sitting on the platform.",
+					"choices": []
+				},
+				"calm": {
+					"text": "He is sitting on a pallet, breathing slow and shallow. The crew is two minutes out.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "diabetic_collapse",
+			"kind": "medical",
+			"title": "Diabetic collapse at the market",
+			"weight": 1.3,
+			"services": [
+				"ambulance"
+			],
+			"required_units": 1,
+			"base_resolve_minutes": 12,
+			"deterioration_rate": 2.4,
+			"dialogue": {
+				"start": {
+					"text": "A vendor at the market says a man is sweating, confused and slurring his words.",
+					"choices": [
+						{
+							"text": "Ask if he is diabetic",
+							"next": "history"
+						},
+						{
+							"text": "Dispatch an ambulance",
+							"next": "dispatch",
+							"set": {
+								"ambulance_dispatched": true
+							}
+						}
+					]
+				},
+				"history": {
+					"text": "He is diabetic, and the vendor thinks he skipped lunch.",
+					"choices": [
+						{
+							"text": "Ask if he has sugar with him",
+							"next": "sugar"
+						},
+						{
+							"text": "Send an ambulance",
+							"next": "dispatch",
+							"set": {
+								"ambulance_dispatched": true
+							}
+						}
+					]
+				},
+				"sugar": {
+					"text": "There are sweets in his pocket but he is too confused to open them.",
+					"choices": [
+						{
+							"text": "Get the vendor to give him sugar safely",
+							"next": "given",
+							"set": {
+								"sugar_given": true
+							}
+						},
+						{
+							"text": "Ask if he can swallow",
+							"next": "swallow"
+						}
+					]
+				},
+				"swallow": {
+					"text": "He swallows when the vendor puts a sweet in his cheek.",
+					"choices": [
+						{
+							"text": "Keep going and watch him",
+							"next": "given"
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"given": {
+					"text": "He is chewing a sweet and starting to focus. The ambulance is three minutes out.",
+					"choices": [
+						{
+							"text": "Keep him seated and watch",
+							"next": "watch",
+							"set": {
+								"caller_monitoring": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"watch": {
+					"text": "He is answering questions now. The crew arrives to check his sugar.",
+					"choices": []
+				},
+				"dispatch": {
+					"text": "Ambulance rolling. The vendor is worried he will fall off the bench.",
+					"choices": [
+						{
+							"text": "Tell her to keep him seated",
+							"next": "seated",
+							"set": {
+								"seated_advised": true
+							}
+						},
+						{
+							"text": "Ask about his medic alert bracelet",
+							"next": "bracelet"
+						}
+					]
+				},
+				"seated": {
+					"text": "He is leaning against the wall, still confused but not falling.",
+					"choices": []
+				},
+				"bracelet": {
+					"text": "It says type 1 diabetes and an insulin pump.",
+					"choices": [
+						{
+							"text": "Relay it to the crew",
+							"next": "relayed",
+							"set": {
+								"history_relayed": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"relayed": {
+					"text": "Crew acknowledges. They are two minutes out.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "choking_child_party",
+			"kind": "medical",
+			"title": "Choking child at a birthday party",
+			"weight": 1.1,
+			"services": [
+				"ambulance"
+			],
+			"required_units": 1,
+			"base_resolve_minutes": 10,
+			"deterioration_rate": 3.5,
+			"dialogue": {
+				"start": {
+					"text": "A parent at a birthday party: her four-year-old is choking on a sweet, coughing and turning red.",
+					"choices": [
+						{
+							"text": "Coach back blows",
+							"next": "blows",
+							"set": {
+								"choking_coached": true
+							}
+						},
+						{
+							"text": "Dispatch an ambulance",
+							"next": "dispatch",
+							"set": {
+								"ambulance_dispatched": true
+							}
+						}
+					]
+				},
+				"blows": {
+					"text": "She is doing back blows but nothing comes out, the child is going quiet.",
+					"choices": [
+						{
+							"text": "Switch to abdominal thrusts",
+							"next": "thrusts",
+							"set": {
+								"thrusts_started": true
+							}
+						},
+						{
+							"text": "Send units now",
+							"next": "dispatch"
+						}
+					]
+				},
+				"thrusts": {
+					"text": "The sweet flew out and the child is crying. The ambulance is still coming.",
+					"choices": [
+						{
+							"text": "Let the crew check the child",
+							"next": "crew",
+							"set": {
+								"crew_accepted": true
+							}
+						},
+						{
+							"text": "Cancel the ambulance",
+							"next": "cancel",
+							"set": {
+								"ambulance_cancelled": true
+							}
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Ambulance is eight minutes out. The child is making a high-pitched wheeze.",
+					"choices": [
+						{
+							"text": "Keep coaching back blows",
+							"next": "blows"
+						},
+						{
+							"text": "Ask if the child is conscious",
+							"next": "conscious"
+						}
+					]
+				},
+				"conscious": {
+					"text": "She is conscious but limp and grey around the mouth.",
+					"choices": [
+						{
+							"text": "Prepare CPR instructions if she stops breathing",
+							"next": "cpr",
+							"set": {
+								"cpr_ready": true
+							}
+						},
+						{
+							"text": "Ask them to open the airway",
+							"next": "airway"
+						}
+					]
+				},
+				"cpr": {
+					"text": "She is still breathing, so keep clearing the mouth and stay on the line.",
+					"choices": []
+				},
+				"airway": {
+					"text": "The parent can see the sweet at the back of the throat but cannot reach it.",
+					"choices": [
+						{
+							"text": "Tell her not to put fingers in the mouth",
+							"next": "no_fingers",
+							"set": {
+								"fingers_warning": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"crew": {
+					"text": "The crew arrives and checks the child; she is shaken but fine.",
+					"choices": []
+				},
+				"cancel": {
+					"text": "You keep the ambulance coming anyway; the child should be checked.",
+					"choices": []
+				},
+				"no_fingers": {
+					"text": "She stops trying to grab it. The ambulance is two minutes out.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "seizure_train",
+			"kind": "medical",
+			"title": "Seizure on a moving train",
+			"weight": 1.0,
+			"services": [
+				"ambulance",
+				"police"
+			],
+			"required_units": 2,
+			"base_resolve_minutes": 16,
+			"deterioration_rate": 2.8,
+			"dialogue": {
+				"start": {
+					"text": "A conductor reports a man having a seizure in the aisle of a moving train.",
+					"choices": [
+						{
+							"text": "Ask if the train can stop",
+							"next": "stop",
+							"set": {
+								"train_contacted": true
+							}
+						},
+						{
+							"text": "Dispatch ambulance and police",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						}
+					]
+				},
+				"stop": {
+					"text": "The train will stop at the next station in two minutes.",
+					"choices": [
+						{
+							"text": "Tell them to clear the aisle",
+							"next": "clear",
+							"set": {
+								"aisle_cleared": true
+							}
+						},
+						{
+							"text": "Send units to the station",
+							"next": "dispatch"
+						}
+					]
+				},
+				"clear": {
+					"text": "Passengers are moving bags and the man has stopped shaking.",
+					"choices": [
+						{
+							"text": "Ask if he is breathing",
+							"next": "breathing"
+						},
+						{
+							"text": "Ask how long the seizure lasted",
+							"next": "duration",
+							"set": {
+								"seizure_timed": true
+							}
+						}
+					]
+				},
+				"breathing": {
+					"text": "He is breathing but not waking up.",
+					"choices": [
+						{
+							"text": "Put him on his side",
+							"next": "side",
+							"set": {
+								"recovery_position": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"duration": {
+					"text": "About ninety seconds. He is coming round confused.",
+					"choices": [
+						{
+							"text": "Reassure him and keep the crowd back",
+							"next": "reassure",
+							"set": {
+								"caller_coached": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Ambulance is heading for the platform; police will meet the train.",
+					"choices": [
+						{
+							"text": "Ask which carriage he is in",
+							"next": "carriage",
+							"set": {
+								"carriage_known": true
+							}
+						},
+						{
+							"text": "Ask if he was injured falling",
+							"next": "injury"
+						}
+					]
+				},
+				"side": {
+					"text": "The conductor is rolling him onto his side. The train is pulling in.",
+					"choices": []
+				},
+				"reassure": {
+					"text": "He is asking where he is. The crew is waiting on the platform.",
+					"choices": []
+				},
+				"carriage": {
+					"text": "Carriage three, near the doors.",
+					"choices": []
+				},
+				"injury": {
+					"text": "He has a cut on his forehead from the armrest.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "elderly_fall_bathroom",
+			"kind": "medical",
+			"title": "Elderly woman fallen in bathroom",
+			"weight": 1.6,
+			"services": [
+				"ambulance",
+				"fire"
+			],
+			"required_units": 2,
+			"base_resolve_minutes": 18,
+			"deterioration_rate": 1.6,
+			"dialogue": {
+				"start": {
+					"text": "An elderly woman pressed her alarm: she fell in the bathroom and cannot get up.",
+					"choices": [
+						{
+							"text": "Ask if she is hurt",
+							"next": "hurt"
+						},
+						{
+							"text": "Dispatch an ambulance with a lift assist",
+							"next": "dispatch",
+							"set": {
+								"ambulance_dispatched": true
+							}
+						},
+						{
+							"text": "Ask if the door is locked",
+							"next": "door"
+						}
+					]
+				},
+				"hurt": {
+					"text": "She thinks her hip is broken and she is on the cold tiles.",
+					"choices": [
+						{
+							"text": "Try to help her get comfortable",
+							"next": "comfort",
+							"set": {
+								"caller_coached": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"door": {
+					"text": "The bathroom door is locked from inside and she cannot reach it.",
+					"choices": [
+						{
+							"text": "Send fire for a forced entry",
+							"next": "dispatch",
+							"set": {
+								"fire_requested": true
+							}
+						},
+						{
+							"text": "Ask if there is a window",
+							"next": "window"
+						}
+					]
+				},
+				"window": {
+					"text": "There is a small window but it is frosted and probably locked.",
+					"choices": [
+						{
+							"text": "Send fire with a ladder",
+							"next": "dispatch",
+							"set": {
+								"fire_requested": true
+							}
+						},
+						{
+							"text": "Ask her to crawl to the door",
+							"next": "crawl"
+						}
+					]
+				},
+				"crawl": {
+					"text": "She is inching toward the door but says it hurts.",
+					"choices": [
+						{
+							"text": "Tell her to stop and wait",
+							"next": "wait",
+							"set": {
+								"movement_stopped": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Ambulance and an engine are rolling; the care home has a key to the flat.",
+					"choices": [
+						{
+							"text": "Ask how long she has been down",
+							"next": "down_time"
+						},
+						{
+							"text": "Ask about her medication",
+							"next": "meds"
+						}
+					]
+				},
+				"comfort": {
+					"text": "She has a towel under her and is talking to the dispatcher.",
+					"choices": [
+						{
+							"text": "Keep her talking",
+							"next": "talking",
+							"set": {
+								"keep_talking": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"down_time": {
+					"text": "She thinks about an hour.",
+					"choices": [
+						{
+							"text": "Warn the crew she may be hypothermic",
+							"next": "warning",
+							"set": {
+								"hypothermia_risk": true
+							}
+						}
+					]
+				},
+				"meds": {
+					"text": "She takes blood thinners, which matters if she is bleeding.",
+					"choices": [
+						{
+							"text": "Relay it to the crew",
+							"next": "relay",
+							"set": {
+								"history_relayed": true
+							}
+						}
+					]
+				},
+				"wait": {
+					"text": "She stops moving. The crew is three minutes out.",
+					"choices": []
+				},
+				"talking": {
+					"text": "She is telling stories about her cat while the crew arrives.",
+					"choices": []
+				},
+				"warning": {
+					"text": "Crew will bring a warm blanket and check her carefully.",
+					"choices": []
+				},
+				"relay": {
+					"text": "Crew acknowledges the blood thinners.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "dog_bite_park",
+			"kind": "medical",
+			"title": "Dog bite at the dog park",
+			"weight": 1.2,
+			"services": [
+				"ambulance",
+				"police"
+			],
+			"required_units": 2,
+			"base_resolve_minutes": 14,
+			"deterioration_rate": 1.8,
+			"dialogue": {
+				"start": {
+					"text": "A dog bit a child in the dog park and the owner is walking away.",
+					"choices": [
+						{
+							"text": "Ask about the child's injury",
+							"next": "injury"
+						},
+						{
+							"text": "Send police and an ambulance",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Get a description of the dog owner",
+							"next": "description"
+						}
+					]
+				},
+				"injury": {
+					"text": "The bite is on his calf, bleeding through his sock, and he is crying.",
+					"choices": [
+						{
+							"text": "Coach the parent to press a clean cloth on it",
+							"next": "pressure",
+							"set": {
+								"pressure_advised": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"description": {
+					"text": "A man in a red cap with a bull terrier, heading toward the gate.",
+					"choices": [
+						{
+							"text": "Relay it to police",
+							"next": "relayed",
+							"set": {
+								"suspect_known": true
+							}
+						},
+						{
+							"text": "Ask about the child",
+							"next": "injury"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Police and an ambulance are rolling. The owner is near the gate.",
+					"choices": [
+						{
+							"text": "Keep the parent talking",
+							"next": "parent",
+							"set": {
+								"caller_coached": true
+							}
+						},
+						{
+							"text": "Ask if the dog is still loose",
+							"next": "dog"
+						}
+					]
+				},
+				"parent": {
+					"text": "The parent is calm and holding the boy's leg up.",
+					"choices": []
+				},
+				"dog": {
+					"text": "The dog is still off the lead and barking at people.",
+					"choices": [
+						{
+							"text": "Warn the officers",
+							"next": "warn",
+							"set": {
+								"dog_warning": true
+							}
+						},
+						{
+							"text": "Ask everyone to move toward the car park",
+							"next": "move",
+							"set": {
+								"evacuation_advised": true
+							}
+						}
+					]
+				},
+				"pressure": {
+					"text": "Blood is soaking the cloth but the bleeding is slowing.",
+					"choices": [
+						{
+							"text": "Keep pressing and send units",
+							"next": "dispatch"
+						},
+						{
+							"text": "Ask if he is dizzy",
+							"next": "dizzy"
+						}
+					]
+				},
+				"dizzy": {
+					"text": "He is pale and a little dizzy.",
+					"choices": [
+						{
+							"text": "Keep him lying down",
+							"next": "lie_down",
+							"set": {
+								"lying_down": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"relayed": {
+					"text": "Police acknowledge and are heading to the gate.",
+					"choices": []
+				},
+				"warn": {
+					"text": "Officers are warned about the dog.",
+					"choices": []
+				},
+				"move": {
+					"text": "People are moving toward the car park, away from the dog.",
+					"choices": []
+				},
+				"lie_down": {
+					"text": "He is lying on a bench with his leg raised. The crew is arriving.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "hypothermia_canal",
+			"kind": "medical",
+			"title": "Man in the canal, hypothermia",
+			"weight": 0.9,
+			"services": [
+				"ambulance",
+				"fire"
+			],
+			"required_units": 2,
+			"base_resolve_minutes": 20,
+			"deterioration_rate": 2.2,
+			"dialogue": {
+				"start": {
+					"text": "A jogger saw a man go into the canal and he is now clinging to a ladder, barely moving.",
+					"choices": [
+						{
+							"text": "Ask if he is conscious",
+							"next": "conscious"
+						},
+						{
+							"text": "Dispatch fire and an ambulance",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						}
+					]
+				},
+				"conscious": {
+					"text": "He is conscious but sluggish, lips blue.",
+					"choices": [
+						{
+							"text": "Tell him to hold the ladder",
+							"next": "hold",
+							"set": {
+								"caller_coached": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"hold": {
+					"text": "He is holding on but his grip is slipping.",
+					"choices": [
+						{
+							"text": "Ask the jogger to throw him a branch or line",
+							"next": "line",
+							"set": {
+								"throwline_arranged": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Fire rescue with a throwline and an ambulance are rolling.",
+					"choices": [
+						{
+							"text": "Ask where exactly they are on the canal",
+							"next": "location",
+							"set": {
+								"location_known": true
+							}
+						},
+						{
+							"text": "Ask if the water is moving fast",
+							"next": "current"
+						}
+					]
+				},
+				"location": {
+					"text": "At the lock gates near the brewery.",
+					"choices": [
+						{
+							"text": "Relay the location",
+							"next": "relayed",
+							"set": {
+								"location_relayed": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"current": {
+					"text": "The water is cold and slow near the ladder.",
+					"choices": []
+				},
+				"line": {
+					"text": "The jogger is lowering a dog lead to him.",
+					"choices": [
+						{
+							"text": "Tell him to loop it under his arms",
+							"next": "loop",
+							"set": {
+								"loop_coached": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"loop": {
+					"text": "He has the lead under his arms. Fire is arriving with a proper line.",
+					"choices": []
+				},
+				"relayed": {
+					"text": "Rescue is approaching the lock gates.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "dialysis_collapse",
+			"kind": "medical",
+			"title": "Patient collapses during dialysis",
+			"weight": 0.8,
+			"services": [
+				"ambulance"
+			],
+			"required_units": 1,
+			"base_resolve_minutes": 16,
+			"deterioration_rate": 2.4,
+			"dialogue": {
+				"start": {
+					"text": "A nurse at the dialysis clinic says a patient is confused and has a rapid pulse during treatment.",
+					"choices": [
+						{
+							"text": "Ask about his blood pressure",
+							"next": "pressure"
+						},
+						{
+							"text": "Dispatch an ambulance",
+							"next": "dispatch",
+							"set": {
+								"ambulance_dispatched": true
+							}
+						}
+					]
+				},
+				"pressure": {
+					"text": "It dropped to 80 over 50 and he is sweating.",
+					"choices": [
+						{
+							"text": "Tell them to stop the dialysis and lay him flat",
+							"next": "flat",
+							"set": {
+								"dialysis_stopped": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"flat": {
+					"text": "They stopped the machine and his feet are up.",
+					"choices": [
+						{
+							"text": "Ask if he is breathing normally",
+							"next": "breathing"
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Ambulance rolling. The clinic has his medical file ready.",
+					"choices": [
+						{
+							"text": "Ask for his name and age",
+							"next": "details",
+							"set": {
+								"patient_details": true
+							}
+						},
+						{
+							"text": "Ask about his medications",
+							"next": "meds"
+						}
+					]
+				},
+				"details": {
+					"text": "Mr Kaya, 71, on dialysis three times a week.",
+					"choices": []
+				},
+				"meds": {
+					"text": "He takes blood pressure tablets and insulin.",
+					"choices": [
+						{
+							"text": "Relay it to the crew",
+							"next": "relayed",
+							"set": {
+								"history_relayed": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"breathing": {
+					"text": "He is breathing fast, and he keeps trying to sit up.",
+					"choices": [
+						{
+							"text": "Keep him lying down and talk to him",
+							"next": "talk",
+							"set": {
+								"caller_coached": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"relayed": {
+					"text": "Crew acknowledges.",
+					"choices": []
+				},
+				"talk": {
+					"text": "He is calmer and his pulse is slowing. The crew arrives.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "nosebleed_school",
+			"kind": "medical",
+			"title": "Nosebleed that will not stop at school",
+			"weight": 1.5,
+			"services": [
+				"ambulance"
+			],
+			"required_units": 1,
+			"base_resolve_minutes": 8,
+			"deterioration_rate": 0.6,
+			"dialogue": {
+				"start": {
+					"text": "A school secretary reports a boy with a nosebleed that has gone on for twenty minutes.",
+					"choices": [
+						{
+							"text": "Ask if he is dizzy",
+							"next": "dizzy"
+						},
+						{
+							"text": "Dispatch a first-aid ambulance",
+							"next": "dispatch",
+							"set": {
+								"ambulance_dispatched": true
+							}
+						}
+					]
+				},
+				"dizzy": {
+					"text": "He is a bit pale and dizzy but answering questions.",
+					"choices": [
+						{
+							"text": "Tell her to sit him up and pinch the nose",
+							"next": "pinch",
+							"set": {
+								"pinch_advised": true
+							}
+						},
+						{
+							"text": "Send an ambulance",
+							"next": "dispatch"
+						}
+					]
+				},
+				"pinch": {
+					"text": "She is pinching below the bridge with a tissue.",
+					"choices": [
+						{
+							"text": "Ask her to keep pinching ten minutes",
+							"next": "ten",
+							"set": {
+								"keep_pinching": true
+							}
+						},
+						{
+							"text": "Ask if he takes any medication",
+							"next": "medication"
+						}
+					]
+				},
+				"medication": {
+					"text": "He takes aspirin for a heart condition, which could make it worse.",
+					"choices": [
+						{
+							"text": "Relay it to the crew",
+							"next": "relayed",
+							"set": {
+								"history_relayed": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Ambulance is ten minutes out; the school is at the end of King Street.",
+					"choices": [
+						{
+							"text": "Stay on the line and coach her",
+							"next": "pinch"
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"ten": {
+					"text": "The bleeding is slowing. She will keep pinching.",
+					"choices": []
+				},
+				"relayed": {
+					"text": "Crew acknowledges. They will bring a nasal pack.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "shoplifting_store",
+			"kind": "crime",
+			"title": "Shoplifter walks out with a full jacket",
+			"weight": 1.8,
+			"services": [
+				"police"
+			],
+			"required_units": 1,
+			"base_resolve_minutes": 10,
+			"deterioration_rate": 0.5,
+			"dialogue": {
+				"start": {
+					"text": "A shopkeeper reports a man stuffing items in his jacket and walking out of the store.",
+					"choices": [
+						{
+							"text": "Ask for a description",
+							"next": "description"
+						},
+						{
+							"text": "Send a patrol car",
+							"next": "dispatch",
+							"set": {
+								"police_dispatched": true
+							}
+						}
+					]
+				},
+				"description": {
+					"text": "Tall, green jacket, carrying a black backpack, heading toward the bus stop.",
+					"choices": [
+						{
+							"text": "Relay it to units",
+							"next": "relayed",
+							"set": {
+								"description_relayed": true
+							}
+						},
+						{
+							"text": "Ask if he has a weapon",
+							"next": "weapon"
+						}
+					]
+				},
+				"weapon": {
+					"text": "The shopkeeper says no weapon, but the man shoved another customer.",
+					"choices": [
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						},
+						{
+							"text": "Ask about the customer",
+							"next": "customer"
+						}
+					]
+				},
+				"customer": {
+					"text": "The customer is shaken but not hurt.",
+					"choices": []
+				},
+				"dispatch": {
+					"text": "A patrol car is three minutes away.",
+					"choices": [
+						{
+							"text": "Ask which direction he went",
+							"next": "direction",
+							"set": {
+								"direction_known": true
+							}
+						},
+						{
+							"text": "Ask if the shopkeeper is safe",
+							"next": "safe"
+						}
+					]
+				},
+				"direction": {
+					"text": "He boarded a tram heading east.",
+					"choices": [
+						{
+							"text": "Relay it to units",
+							"next": "tram",
+							"set": {
+								"tram_alerted": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"safe": {
+					"text": "The shopkeeper locked the door and is behind the counter.",
+					"choices": []
+				},
+				"relayed": {
+					"text": "Units acknowledge and are checking the bus stop.",
+					"choices": []
+				},
+				"tram": {
+					"text": "Tram control is being asked to hold the tram at the next stop.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "car_breakin_alarm",
+			"kind": "crime",
+			"title": "Car break-in caught on the alarm",
+			"weight": 1.4,
+			"services": [
+				"police"
+			],
+			"required_units": 1,
+			"base_resolve_minutes": 12,
+			"deterioration_rate": 0.8,
+			"dialogue": {
+				"start": {
+					"text": "A resident reports a car alarm going off and a man hunched by the window of her neighbour's car.",
+					"choices": [
+						{
+							"text": "Ask if she can see a weapon",
+							"next": "weapon"
+						},
+						{
+							"text": "Send a patrol car quietly",
+							"next": "dispatch",
+							"set": {
+								"silent_approach": true
+							}
+						}
+					]
+				},
+				"weapon": {
+					"text": "She cannot tell, he has something in his hand.",
+					"choices": [
+						{
+							"text": "Tell her to stay inside and keep watching",
+							"next": "watch",
+							"set": {
+								"caller_hiding": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"watch": {
+					"text": "The man is trying the doors and has a torch.",
+					"choices": [
+						{
+							"text": "Ask for his description",
+							"next": "description",
+							"set": {
+								"suspect_known": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"description": {
+					"text": "A hoodie, dark trousers, a torch in his mouth, he came from the alley.",
+					"choices": [
+						{
+							"text": "Relay it to units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "A patrol car is approaching with lights off.",
+					"choices": [
+						{
+							"text": "Ask if he is still there",
+							"next": "still"
+						},
+						{
+							"text": "Ask if the resident is safe",
+							"next": "safe"
+						}
+					]
+				},
+				"still": {
+					"text": "He just got into a grey hatchback.",
+					"choices": [
+						{
+							"text": "Give the plate direction to units",
+							"next": "chase",
+							"set": {
+								"vehicle_known": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"safe": {
+					"text": "She is behind her curtains, door locked.",
+					"choices": []
+				},
+				"chase": {
+					"text": "Units are following the hatchback at a distance.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "pub_fight",
+			"kind": "crime",
+			"title": "Fight outside a pub",
+			"weight": 1.3,
+			"services": [
+				"police",
+				"ambulance"
+			],
+			"required_units": 2,
+			"base_resolve_minutes": 15,
+			"deterioration_rate": 1.8,
+			"dialogue": {
+				"start": {
+					"text": "Bouncer at a pub: two men are fighting outside and one has a bottle.",
+					"choices": [
+						{
+							"text": "Ask if anyone is hurt",
+							"next": "hurt"
+						},
+						{
+							"text": "Send police and an ambulance",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						}
+					]
+				},
+				"hurt": {
+					"text": "One man is bleeding from the head and the other is shouting.",
+					"choices": [
+						{
+							"text": "Ask the bouncer to separate them",
+							"next": "separate",
+							"set": {
+								"bouncer_coached": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"separate": {
+					"text": "The bouncer has them apart but the man with the bottle is still swinging.",
+					"choices": [
+						{
+							"text": "Ask for a description",
+							"next": "description",
+							"set": {
+								"descriptions_known": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"description": {
+					"text": "Two men, one in a white shirt bleeding, the other in a leather jacket.",
+					"choices": [
+						{
+							"text": "Relay it to units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Police and an ambulance are rolling, two minutes out.",
+					"choices": [
+						{
+							"text": "Keep the bouncer on the line",
+							"next": "line",
+							"set": {
+								"caller_coached": true
+							}
+						},
+						{
+							"text": "Ask how many bystanders",
+							"next": "bystanders"
+						}
+					]
+				},
+				"line": {
+					"text": "The bouncer is keeping the crowd back.",
+					"choices": []
+				},
+				"bystanders": {
+					"text": "About a dozen people are filming and some are shouting.",
+					"choices": [
+						{
+							"text": "Ask them to move back",
+							"next": "crowd",
+							"set": {
+								"crowd_moved": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"crowd": {
+					"text": "The crowd is moving back toward the pub door.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "stalking_followed",
+			"kind": "crime",
+			"title": "Woman followed home",
+			"weight": 1.0,
+			"services": [
+				"police"
+			],
+			"required_units": 2,
+			"base_resolve_minutes": 20,
+			"deterioration_rate": 1.2,
+			"dialogue": {
+				"start": {
+					"text": "A woman whispers that a man has been following her for three streets and is now outside the bakery she ducked into.",
+					"choices": [
+						{
+							"text": "Ask where she is now",
+							"next": "location"
+						},
+						{
+							"text": "Send a patrol car",
+							"next": "dispatch",
+							"set": {
+								"police_dispatched": true
+							}
+						},
+						{
+							"text": "Tell her to stay inside a busy shop",
+							"next": "shelter",
+							"set": {
+								"shelter_advised": true
+							}
+						}
+					]
+				},
+				"location": {
+					"text": "At the bakery on Linden Street, she is near the counter.",
+					"choices": [
+						{
+							"text": "Relay the location",
+							"next": "dispatch"
+						},
+						{
+							"text": "Ask for his description",
+							"next": "description"
+						}
+					]
+				},
+				"description": {
+					"text": "Grey coat, shaved head, carrying a red bag, he is standing across the road.",
+					"choices": [
+						{
+							"text": "Relay it to units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "A patrol car is on the way, two minutes out.",
+					"choices": [
+						{
+							"text": "Ask if he has spoken to her",
+							"next": "spoken"
+						},
+						{
+							"text": "Ask if she knows him",
+							"next": "known"
+						}
+					]
+				},
+				"spoken": {
+					"text": "He has not spoken, but he matched her pace for three streets.",
+					"choices": [
+						{
+							"text": "Reassure her and keep her on the line",
+							"next": "reassure",
+							"set": {
+								"caller_coached": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"known": {
+					"text": "She thinks she saw him outside her workplace last week.",
+					"choices": [
+						{
+							"text": "Note it for the officers",
+							"next": "noted",
+							"set": {
+								"prior_sighting_noted": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"shelter": {
+					"text": "She is behind the counter with the baker watching the door.",
+					"choices": [
+						{
+							"text": "Ask the baker to lock the door",
+							"next": "locked",
+							"set": {
+								"door_locked": true
+							}
+						},
+						{
+							"text": "Ask for a description",
+							"next": "description"
+						}
+					]
+				},
+				"reassure": {
+					"text": "She is calmer. The car is turning onto Linden Street.",
+					"choices": []
+				},
+				"noted": {
+					"text": "Officers acknowledge the earlier sighting.",
+					"choices": []
+				},
+				"locked": {
+					"text": "The baker locked the door and the man outside is walking away.",
+					"choices": [
+						{
+							"text": "Ask units to check him",
+							"next": "check",
+							"set": {
+								"check_requested": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"check": {
+					"text": "A patrol car is stopping him for a chat.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "pickpocket_station",
+			"kind": "crime",
+			"title": "Wallet snatched on the platform",
+			"weight": 1.5,
+			"services": [
+				"police"
+			],
+			"required_units": 1,
+			"base_resolve_minutes": 10,
+			"deterioration_rate": 0.6,
+			"dialogue": {
+				"start": {
+					"text": "A traveller reports her wallet taken on the platform and a teenager running for the exit.",
+					"choices": [
+						{
+							"text": "Ask for the teenager's description",
+							"next": "description"
+						},
+						{
+							"text": "Send a patrol to the station",
+							"next": "dispatch",
+							"set": {
+								"police_dispatched": true
+							}
+						}
+					]
+				},
+				"description": {
+					"text": "Red cap, black puffer jacket, carrying a white phone, ran toward the east exit.",
+					"choices": [
+						{
+							"text": "Relay it to units",
+							"next": "relayed",
+							"set": {
+								"description_relayed": true
+							}
+						},
+						{
+							"text": "Ask if she saw a weapon",
+							"next": "weapon"
+						}
+					]
+				},
+				"weapon": {
+					"text": "No weapon, just a shove.",
+					"choices": [
+						{
+							"text": "Note the shove for the officers",
+							"next": "shove",
+							"set": {
+								"assault_noted": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "A patrol car is heading to the east exit.",
+					"choices": [
+						{
+							"text": "Ask if her phone was taken too",
+							"next": "phone"
+						},
+						{
+							"text": "Ask if she is hurt",
+							"next": "hurt"
+						}
+					]
+				},
+				"phone": {
+					"text": "Her phone is in her hand but her cards are gone.",
+					"choices": [
+						{
+							"text": "Tell her to block her cards",
+							"next": "cards",
+							"set": {
+								"cards_advised": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"hurt": {
+					"text": "She is shaken, no visible injury.",
+					"choices": []
+				},
+				"relayed": {
+					"text": "Units acknowledge and are checking the exit.",
+					"choices": []
+				},
+				"shove": {
+					"text": "Officers have it noted for the report.",
+					"choices": []
+				},
+				"cards": {
+					"text": "She is calling her bank while the officers look for the teen.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "arson_attempt_garage",
+			"kind": "crime",
+			"title": "Arson attempt at a garage",
+			"weight": 0.6,
+			"services": [
+				"police",
+				"fire"
+			],
+			"required_units": 2,
+			"base_resolve_minutes": 22,
+			"deterioration_rate": 2.0,
+			"dialogue": {
+				"start": {
+					"text": "A neighbour reports a man pouring liquid from a can at the door of a garage and lighting something.",
+					"choices": [
+						{
+							"text": "Ask if the garage is occupied",
+							"next": "occupied"
+						},
+						{
+							"text": "Send police and fire",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask for the man's description",
+							"next": "description"
+						}
+					]
+				},
+				"occupied": {
+					"text": "The owner is inside the workshop, and he does not know what is happening.",
+					"choices": [
+						{
+							"text": "Tell the owner to get out now",
+							"next": "evacuate",
+							"set": {
+								"evacuation_advised": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"description": {
+					"text": "Balaclava, dark clothing, a jerry can, he ran toward the canal.",
+					"choices": [
+						{
+							"text": "Relay it to police",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Police and an engine are rolling. The neighbour says flames are starting.",
+					"choices": [
+						{
+							"text": "Ask about smoke",
+							"next": "smoke"
+						},
+						{
+							"text": "Ask if anyone is hurt",
+							"next": "hurt"
+						}
+					]
+				},
+				"evacuate": {
+					"text": "The owner is running out the side door.",
+					"choices": [
+						{
+							"text": "Keep him back from the garage",
+							"next": "back",
+							"set": {
+								"no_reentry_advised": true
+							}
+						},
+						{
+							"text": "Ask about the neighbour",
+							"next": "neighbour"
+						}
+					]
+				},
+				"smoke": {
+					"text": "Black smoke is coming under the roller door.",
+					"choices": [
+						{
+							"text": "Tell everyone to move back",
+							"next": "back",
+							"set": {
+								"no_reentry_advised": true
+							}
+						},
+						{
+							"text": "Ask about the owner",
+							"next": "occupied"
+						}
+					]
+				},
+				"hurt": {
+					"text": "The neighbour coughed badly but is outside.",
+					"choices": [
+						{
+							"text": "Send an ambulance",
+							"next": "ambulance",
+							"set": {
+								"ambulance_requested": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"back": {
+					"text": "Everyone is across the street. The first engine is arriving.",
+					"choices": []
+				},
+				"neighbour": {
+					"text": "The neighbour is on the pavement watching.",
+					"choices": []
+				},
+				"ambulance": {
+					"text": "An ambulance is being added to the call.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "home_invasion",
+			"kind": "crime",
+			"title": "Home invasion, family hiding",
+			"weight": 0.7,
+			"services": [
+				"police",
+				"ambulance"
+			],
+			"required_units": 3,
+			"base_resolve_minutes": 25,
+			"deterioration_rate": 2.0,
+			"dialogue": {
+				"start": {
+					"text": "A man whispers from a wardrobe: two men kicked in his front door and are moving through the house.",
+					"choices": [
+						{
+							"text": "Tell him to stay hidden and silent",
+							"next": "hide",
+							"set": {
+								"caller_hiding": true
+							}
+						},
+						{
+							"text": "Send patrol units",
+							"next": "dispatch",
+							"set": {
+								"police_dispatched": true
+							}
+						},
+						{
+							"text": "Ask if he has children with him",
+							"next": "family"
+						}
+					]
+				},
+				"family": {
+					"text": "His daughter is in the next room with the door locked.",
+					"choices": [
+						{
+							"text": "Tell her to stay locked and quiet too",
+							"next": "hide"
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"hide": {
+					"text": "He can hear them opening drawers downstairs.",
+					"choices": [
+						{
+							"text": "Ask if they know he is home",
+							"next": "seen"
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"seen": {
+					"text": "One of them is shouting his name, they know he is here.",
+					"choices": [
+						{
+							"text": "Ask him to barricade the wardrobe door",
+							"next": "barricade",
+							"set": {
+								"barricaded": true
+							}
+						},
+						{
+							"text": "Tell him to climb out the window",
+							"next": "window",
+							"set": {
+								"escape_advised": true
+							}
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Three patrol cars are coming with lights off. They are four minutes out.",
+					"choices": [
+						{
+							"text": "Ask if the intruders are armed",
+							"next": "armed"
+						},
+						{
+							"text": "Keep him on the line",
+							"next": "hide"
+						}
+					]
+				},
+				"armed": {
+					"text": "He saw one with a crowbar, maybe a knife.",
+					"choices": [
+						{
+							"text": "Warn the units",
+							"next": "warning",
+							"set": {
+								"weapons_known": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"barricade": {
+					"text": "He is wedging a chair against the wardrobe.",
+					"choices": [
+						{
+							"text": "Reassure him and wait quietly",
+							"next": "wait",
+							"set": {
+								"caller_coached": true
+							}
+						},
+						{
+							"text": "Ask about the daughter",
+							"next": "family"
+						}
+					]
+				},
+				"window": {
+					"text": "It is a second-floor window with a narrow ledge.",
+					"choices": [
+						{
+							"text": "Tell him to stay put instead",
+							"next": "barricade"
+						},
+						{
+							"text": "Ask if he can climb to the neighbour's balcony",
+							"next": "balcony",
+							"set": {
+								"balcony_route": true
+							}
+						}
+					]
+				},
+				"warning": {
+					"text": "Units acknowledge and adjust their approach.",
+					"choices": []
+				},
+				"wait": {
+					"text": "The officers are at the front door. He hears shouting downstairs.",
+					"choices": []
+				},
+				"balcony": {
+					"text": "He can reach the neighbour's balcony and is climbing out.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "drug_dealing_stairwell",
+			"kind": "crime",
+			"title": "Dealers in the stairwell",
+			"weight": 1.2,
+			"services": [
+				"police"
+			],
+			"required_units": 2,
+			"base_resolve_minutes": 18,
+			"deterioration_rate": 1.0,
+			"dialogue": {
+				"start": {
+					"text": "A tenant reports dealers using the stairwell of her building and a woman passed out on the landing.",
+					"choices": [
+						{
+							"text": "Ask if anyone needs medical help",
+							"next": "medical"
+						},
+						{
+							"text": "Send patrol units",
+							"next": "dispatch",
+							"set": {
+								"police_dispatched": true
+							}
+						}
+					]
+				},
+				"medical": {
+					"text": "The woman is breathing but unresponsive, maybe drunk or high.",
+					"choices": [
+						{
+							"text": "Send an ambulance as well",
+							"next": "dispatch",
+							"set": {
+								"ambulance_requested": true
+							}
+						},
+						{
+							"text": "Ask about the dealers",
+							"next": "dealers"
+						}
+					]
+				},
+				"dealers": {
+					"text": "Two men with bags, coming and going all night.",
+					"choices": [
+						{
+							"text": "Ask for descriptions",
+							"next": "description",
+							"set": {
+								"suspects_known": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"description": {
+					"text": "One in a tracksuit with a bum bag, one older man on a bike.",
+					"choices": [
+						{
+							"text": "Relay it to units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Patrol units and, if needed, an ambulance are rolling.",
+					"choices": [
+						{
+							"text": "Ask which building entrance",
+							"next": "entrance",
+							"set": {
+								"address_confirmed": true
+							}
+						},
+						{
+							"text": "Ask if the stairwell is lit",
+							"next": "lights"
+						}
+					]
+				},
+				"entrance": {
+					"text": "Number 14, the side door is propped open.",
+					"choices": []
+				},
+				"lights": {
+					"text": "The light is out, it is dark in there.",
+					"choices": [
+						{
+							"text": "Warn the officers",
+							"next": "warning",
+							"set": {
+								"lighting_warning": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"warning": {
+					"text": "Units acknowledge and bring torches.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "vandalism_tram_stop",
+			"kind": "crime",
+			"title": "Tram shelter being smashed",
+			"weight": 1.6,
+			"services": [
+				"police"
+			],
+			"required_units": 1,
+			"base_resolve_minutes": 10,
+			"deterioration_rate": 0.4,
+			"dialogue": {
+				"start": {
+					"text": "A caller says three youths are smashing the glass at the tram shelter.",
+					"choices": [
+						{
+							"text": "Ask if they are armed",
+							"next": "armed"
+						},
+						{
+							"text": "Send a patrol car",
+							"next": "dispatch",
+							"set": {
+								"police_dispatched": true
+							}
+						}
+					]
+				},
+				"armed": {
+					"text": "They have a metal bar and are laughing.",
+					"choices": [
+						{
+							"text": "Tell the caller to stay back",
+							"next": "back",
+							"set": {
+								"caller_coached": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"back": {
+					"text": "The caller moved across the street.",
+					"choices": [
+						{
+							"text": "Ask for descriptions",
+							"next": "description",
+							"set": {
+								"suspects_known": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"description": {
+					"text": "Two in black jackets, one in a red hoodie, one has a bike.",
+					"choices": [
+						{
+							"text": "Relay it to units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "A patrol car is two minutes out.",
+					"choices": [
+						{
+							"text": "Ask if they are still there",
+							"next": "still"
+						},
+						{
+							"text": "Ask if anyone is hurt",
+							"next": "hurt"
+						}
+					]
+				},
+				"still": {
+					"text": "They are walking toward the park.",
+					"choices": [
+						{
+							"text": "Relay the direction",
+							"next": "direction",
+							"set": {
+								"direction_relayed": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"hurt": {
+					"text": "The shelter glass cut a waiting passenger on the arm.",
+					"choices": [
+						{
+							"text": "Send an ambulance",
+							"next": "ambulance",
+							"set": {
+								"ambulance_requested": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"direction": {
+					"text": "Units are heading for the park.",
+					"choices": []
+				},
+				"ambulance": {
+					"text": "An ambulance is added for the passenger.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "motorcycle_collision",
+			"kind": "collision",
+			"title": "Motorcyclist down at the roundabout",
+			"weight": 1.1,
+			"services": [
+				"police",
+				"ambulance"
+			],
+			"required_units": 2,
+			"base_resolve_minutes": 16,
+			"deterioration_rate": 2.2,
+			"dialogue": {
+				"start": {
+					"text": "A rider is down at the roundabout, his motorcycle across the road and traffic still moving.",
+					"choices": [
+						{
+							"text": "Ask if he is conscious",
+							"next": "conscious"
+						},
+						{
+							"text": "Send police and ambulance",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask if other cars are involved",
+							"next": "other_cars"
+						}
+					]
+				},
+				"conscious": {
+					"text": "He is conscious but his leg is bent the wrong way.",
+					"choices": [
+						{
+							"text": "Tell him not to move",
+							"next": "still",
+							"set": {
+								"keep_still": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"other_cars": {
+					"text": "A car stopped with a dented door, and the driver is arguing with the rider.",
+					"choices": [
+						{
+							"text": "Ask if the car driver is hurt",
+							"next": "driver"
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"driver": {
+					"text": "The driver says his neck hurts but he is standing.",
+					"choices": [
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						},
+						{
+							"text": "Ask the rider's condition",
+							"next": "conscious"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Patrol and ambulance are rolling, three minutes out.",
+					"choices": [
+						{
+							"text": "Warn traffic about the bike in the road",
+							"next": "traffic",
+							"set": {
+								"traffic_warning": true
+							}
+						},
+						{
+							"text": "Ask about the rider's helmet",
+							"next": "helmet"
+						}
+					]
+				},
+				"still": {
+					"text": "He is lying still, breathing fast.",
+					"choices": [
+						{
+							"text": "Reassure him and keep him talking",
+							"next": "talk",
+							"set": {
+								"caller_coached": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"traffic": {
+					"text": "Police will close the roundabout exit.",
+					"choices": []
+				},
+				"helmet": {
+					"text": "His helmet came off and he has a cut on his head.",
+					"choices": [
+						{
+							"text": "Relay it to the crew",
+							"next": "relayed",
+							"set": {
+								"head_injury_known": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"talk": {
+					"text": "He is answering slowly. The ambulance is arriving.",
+					"choices": []
+				},
+				"relayed": {
+					"text": "Crew acknowledges the head injury.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "pedestrian_school_crossing",
+			"kind": "collision",
+			"title": "Child hit at school crossing",
+			"weight": 1.2,
+			"services": [
+				"police",
+				"ambulance"
+			],
+			"required_units": 2,
+			"base_resolve_minutes": 15,
+			"deterioration_rate": 2.0,
+			"dialogue": {
+				"start": {
+					"text": "A child was hit by a car at the school crossing and is lying in the road.",
+					"choices": [
+						{
+							"text": "Ask if the child is conscious",
+							"next": "conscious"
+						},
+						{
+							"text": "Send police and ambulance",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask if the driver stopped",
+							"next": "driver"
+						}
+					]
+				},
+				"conscious": {
+					"text": "The girl is crying and holding her arm, she says her leg hurts.",
+					"choices": [
+						{
+							"text": "Keep her still and warm",
+							"next": "still",
+							"set": {
+								"keep_still": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"driver": {
+					"text": "The driver stopped and is panicking, she says she did not see the child.",
+					"choices": [
+						{
+							"text": "Ask her to put a warning triangle out",
+							"next": "triangle",
+							"set": {
+								"triangle_placed": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Units are rolling. The crossing guard is directing traffic.",
+					"choices": [
+						{
+							"text": "Ask about the child's age and injuries",
+							"next": "age"
+						},
+						{
+							"text": "Ask if the parents are there",
+							"next": "parents"
+						}
+					]
+				},
+				"parents": {
+					"text": "Her mother is running from the school gate.",
+					"choices": [
+						{
+							"text": "Keep the mother calm until the crew arrives",
+							"next": "mother",
+							"set": {
+								"parent_supported": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"age": {
+					"text": "About eight years old, conscious, with pain in her hip.",
+					"choices": [
+						{
+							"text": "Tell them not to move her",
+							"next": "still"
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"triangle": {
+					"text": "The driver has put the triangle out and is waving traffic around.",
+					"choices": []
+				},
+				"still": {
+					"text": "She is lying flat with a jacket over her. The ambulance is two minutes out.",
+					"choices": [
+						{
+							"text": "Keep talking to her",
+							"next": "talk",
+							"set": {
+								"caller_coached": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"mother": {
+					"text": "The mother is holding her hand.",
+					"choices": []
+				},
+				"talk": {
+					"text": "She is asking for her mum. The crew arrives.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "fender_bender",
+			"kind": "collision",
+			"title": "Rear-end shunt at the lights",
+			"weight": 1.8,
+			"services": [
+				"police"
+			],
+			"required_units": 1,
+			"base_resolve_minutes": 8,
+			"deterioration_rate": 0.3,
+			"dialogue": {
+				"start": {
+					"text": "Two cars bumped at the traffic lights and the drivers are out arguing in the road.",
+					"choices": [
+						{
+							"text": "Ask if anyone is hurt",
+							"next": "hurt"
+						},
+						{
+							"text": "Send a patrol car",
+							"next": "dispatch",
+							"set": {
+								"police_dispatched": true
+							}
+						}
+					]
+				},
+				"hurt": {
+					"text": "One driver has a bloody nose from the airbag, the other is fine.",
+					"choices": [
+						{
+							"text": "Send an ambulance as well",
+							"next": "dispatch",
+							"set": {
+								"ambulance_requested": true
+							}
+						},
+						{
+							"text": "Ask them to move the cars",
+							"next": "move",
+							"set": {
+								"move_advised": true
+							}
+						}
+					]
+				},
+				"move": {
+					"text": "They are refusing to move until police arrive.",
+					"choices": [
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						},
+						{
+							"text": "Reassure them units are coming",
+							"next": "reassure",
+							"set": {
+								"caller_coached": true
+							}
+						}
+					]
+				},
+				"dispatch": {
+					"text": "A patrol car is six minutes out.",
+					"choices": [
+						{
+							"text": "Ask about traffic backup",
+							"next": "traffic"
+						},
+						{
+							"text": "Ask if the drivers are still arguing",
+							"next": "arguing"
+						}
+					]
+				},
+				"traffic": {
+					"text": "Cars are backed up around the junction.",
+					"choices": [
+						{
+							"text": "End call",
+							"next": ""
+						},
+						{
+							"text": "Advise a quick lane clear if possible",
+							"next": "move"
+						}
+					]
+				},
+				"arguing": {
+					"text": "Yes, one is filming the other.",
+					"choices": []
+				},
+				"reassure": {
+					"text": "They agree to move the cars to the side street.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "truck_overturned",
+			"kind": "collision",
+			"title": "Delivery truck on its side",
+			"weight": 0.8,
+			"services": [
+				"police",
+				"fire",
+				"ambulance"
+			],
+			"required_units": 4,
+			"base_resolve_minutes": 30,
+			"deterioration_rate": 2.4,
+			"dialogue": {
+				"start": {
+					"text": "A delivery truck has turned over on the slip road and the driver is still inside.",
+					"choices": [
+						{
+							"text": "Ask if the driver is moving",
+							"next": "driver"
+						},
+						{
+							"text": "Dispatch police, fire and ambulance",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask what the truck is carrying",
+							"next": "cargo"
+						}
+					]
+				},
+				"cargo": {
+					"text": "Boxes of household goods, no hazmat placard visible.",
+					"choices": [
+						{
+							"text": "Note it for the crews",
+							"next": "cargo_note",
+							"set": {
+								"cargo_known": true
+							}
+						},
+						{
+							"text": "Ask about the driver",
+							"next": "driver"
+						}
+					]
+				},
+				"driver": {
+					"text": "He is hanging in his belt, conscious but shouting.",
+					"choices": [
+						{
+							"text": "Tell him to stay still",
+							"next": "still",
+							"set": {
+								"driver_coached": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Units rolling. Traffic is building behind the slip road.",
+					"choices": [
+						{
+							"text": "Ask about fuel leaking",
+							"next": "fuel"
+						},
+						{
+							"text": "Ask about the driver",
+							"next": "driver"
+						}
+					]
+				},
+				"fuel": {
+					"text": "Diesel is pooling under the cab.",
+					"choices": [
+						{
+							"text": "Warn crews and keep people back",
+							"next": "fuel_warning",
+							"set": {
+								"fuel_leak_known": true
+							}
+						},
+						{
+							"text": "Ask for a road closure",
+							"next": "closure",
+							"set": {
+								"road_closed": true
+							}
+						}
+					]
+				},
+				"still": {
+					"text": "He is hanging still, the engine is still running.",
+					"choices": [
+						{
+							"text": "Ask him to switch off the engine if he can",
+							"next": "engine",
+							"set": {
+								"engine_off_requested": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"closure": {
+					"text": "Police are closing the slip road.",
+					"choices": []
+				},
+				"engine": {
+					"text": "The engine is off, he is getting dizzy.",
+					"choices": []
+				},
+				"fuel_warning": {
+					"text": "Fire is approaching with foam.",
+					"choices": []
+				},
+				"cargo_note": {
+					"text": "Crews have the cargo note.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "escooter_taxi",
+			"kind": "collision",
+			"title": "E-scooter clipped by a taxi",
+			"weight": 1.0,
+			"services": [
+				"police",
+				"ambulance"
+			],
+			"required_units": 2,
+			"base_resolve_minutes": 14,
+			"deterioration_rate": 1.8,
+			"dialogue": {
+				"start": {
+					"text": "An e-scooter rider was clipped by a taxi and is on the pavement holding his wrist.",
+					"choices": [
+						{
+							"text": "Ask if he is conscious",
+							"next": "conscious"
+						},
+						{
+							"text": "Send police and ambulance",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						}
+					]
+				},
+				"conscious": {
+					"text": "He is conscious, his wrist is swollen and he scraped his face.",
+					"choices": [
+						{
+							"text": "Get someone to keep him warm",
+							"next": "warm",
+							"set": {
+								"caller_coached": true
+							}
+						},
+						{
+							"text": "Ask about the taxi",
+							"next": "taxi"
+						}
+					]
+				},
+				"taxi": {
+					"text": "The taxi is stopped at the kerb and the driver is shouting that the scooter ran a light.",
+					"choices": [
+						{
+							"text": "Ask both to stay and exchange details",
+							"next": "stay",
+							"set": {
+								"details_advised": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Units are rolling. The scooter is in the bus lane.",
+					"choices": [
+						{
+							"text": "Ask who is hurt",
+							"next": "conscious"
+						},
+						{
+							"text": "Ask about the battery",
+							"next": "battery"
+						}
+					]
+				},
+				"battery": {
+					"text": "The scooter battery is cracked and hissing.",
+					"choices": [
+						{
+							"text": "Move everyone away from it",
+							"next": "away",
+							"set": {
+								"battery_warning": true
+							}
+						},
+						{
+							"text": "Send fire as well",
+							"next": "fire",
+							"set": {
+								"fire_requested": true
+							}
+						}
+					]
+				},
+				"away": {
+					"text": "People are stepping back from the scooter.",
+					"choices": []
+				},
+				"fire": {
+					"text": "Fire is being added for the battery.",
+					"choices": []
+				},
+				"warm": {
+					"text": "A cafe owner brought a blanket.",
+					"choices": []
+				},
+				"stay": {
+					"text": "Both parties are waiting, the taxi driver is filming.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "car_ditch_fire",
+			"kind": "collision",
+			"title": "Car in a ditch with smoke",
+			"weight": 0.9,
+			"services": [
+				"police",
+				"fire",
+				"ambulance"
+			],
+			"required_units": 3,
+			"base_resolve_minutes": 20,
+			"deterioration_rate": 2.6,
+			"dialogue": {
+				"start": {
+					"text": "A car left the road into a ditch and smoke is coming from the bonnet.",
+					"choices": [
+						{
+							"text": "Ask if the driver is out",
+							"next": "driver"
+						},
+						{
+							"text": "Send police, fire and ambulance",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						}
+					]
+				},
+				"driver": {
+					"text": "The driver is out and standing on the verge, but he is limping.",
+					"choices": [
+						{
+							"text": "Tell him to move further away",
+							"next": "away",
+							"set": {
+								"moved_away": true
+							}
+						},
+						{
+							"text": "Ask if anyone else was inside",
+							"next": "passenger"
+						}
+					]
+				},
+				"passenger": {
+					"text": "He thinks his dog is still in the car.",
+					"choices": [
+						{
+							"text": "Tell him not to go back",
+							"next": "no_go",
+							"set": {
+								"no_reentry_advised": true
+							}
+						},
+						{
+							"text": "Ask fire to check",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Units rolling. Flames are showing under the bonnet now.",
+					"choices": [
+						{
+							"text": "Ask about other traffic",
+							"next": "traffic"
+						},
+						{
+							"text": "Ask about injuries",
+							"next": "driver"
+						}
+					]
+				},
+				"traffic": {
+					"text": "Cars are slowing to look at the crash.",
+					"choices": [
+						{
+							"text": "Ask the caller to warn them back",
+							"next": "warn",
+							"set": {
+								"bystanders_moved": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"away": {
+					"text": "He limps across to the far verge, well clear of the smoke.",
+					"choices": []
+				},
+				"warn": {
+					"text": "The caller is waving people on.",
+					"choices": []
+				},
+				"no_go": {
+					"text": "He is holding his dog's lead and looking helpless.",
+					"choices": [
+						{
+							"text": "Reassure him fire will check",
+							"next": "reassure",
+							"set": {
+								"owner_calmed": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"reassure": {
+					"text": "Fire is arriving and pulling a line.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "tram_pedestrian",
+			"kind": "collision",
+			"title": "Tram hits pedestrian near the stop",
+			"weight": 0.7,
+			"services": [
+				"police",
+				"ambulance"
+			],
+			"required_units": 2,
+			"base_resolve_minutes": 20,
+			"deterioration_rate": 2.2,
+			"dialogue": {
+				"start": {
+					"text": "A tram driver reports hitting a pedestrian who stepped onto the tracks near the stop.",
+					"choices": [
+						{
+							"text": "Ask if the person is under the tram",
+							"next": "under"
+						},
+						{
+							"text": "Send police and ambulance",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask if the tram has stopped",
+							"next": "stopped"
+						}
+					]
+				},
+				"stopped": {
+					"text": "The tram is stopped with the doors closed.",
+					"choices": [
+						{
+							"text": "Tell the driver to keep people off the tracks",
+							"next": "tracks",
+							"set": {
+								"tracks_cleared": true
+							}
+						},
+						{
+							"text": "Ask about the person",
+							"next": "under"
+						}
+					]
+				},
+				"under": {
+					"text": "The person is between the rails in front of the tram, not under it, and is moving.",
+					"choices": [
+						{
+							"text": "Tell the driver not to move the tram",
+							"next": "hold",
+							"set": {
+								"tram_held": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Units are rolling, three minutes out.",
+					"choices": [
+						{
+							"text": "Ask if the person is conscious",
+							"next": "conscious"
+						},
+						{
+							"text": "Ask about power on the tracks",
+							"next": "power"
+						}
+					]
+				},
+				"power": {
+					"text": "The overhead line is fine, but the tram power should be cut before rescue.",
+					"choices": [
+						{
+							"text": "Request the tram control room to cut power",
+							"next": "cut",
+							"set": {
+								"power_cut_requested": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"conscious": {
+					"text": "They are conscious but their leg looks badly hurt.",
+					"choices": [
+						{
+							"text": "Keep them still and talk to them",
+							"next": "talk",
+							"set": {
+								"keep_still": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"tracks": {
+					"text": "Passengers are staying back at the stop.",
+					"choices": []
+				},
+				"hold": {
+					"text": "The driver confirms the tram will not move.",
+					"choices": []
+				},
+				"cut": {
+					"text": "Tram control is cutting power to the section.",
+					"choices": []
+				},
+				"talk": {
+					"text": "The person is talking, scared. The ambulance is arriving.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "deer_collision",
+			"kind": "collision",
+			"title": "Deer collision on the forest road",
+			"weight": 1.3,
+			"services": [
+				"police"
+			],
+			"required_units": 1,
+			"base_resolve_minutes": 10,
+			"deterioration_rate": 0.5,
+			"dialogue": {
+				"start": {
+					"text": "A driver reports hitting a deer on the forest road and his airbag went off.",
+					"choices": [
+						{
+							"text": "Ask if he is hurt",
+							"next": "hurt"
+						},
+						{
+							"text": "Send a patrol car",
+							"next": "dispatch",
+							"set": {
+								"police_dispatched": true
+							}
+						}
+					]
+				},
+				"hurt": {
+					"text": "He is shaken with a sore chest from the airbag.",
+					"choices": [
+						{
+							"text": "Send an ambulance as well",
+							"next": "dispatch",
+							"set": {
+								"ambulance_requested": true
+							}
+						},
+						{
+							"text": "Ask about the deer",
+							"next": "deer"
+						}
+					]
+				},
+				"deer": {
+					"text": "The deer is still in the road, moving weakly.",
+					"choices": [
+						{
+							"text": "Warn other drivers",
+							"next": "warn",
+							"set": {
+								"traffic_warning": true
+							}
+						},
+						{
+							"text": "Ask for a ranger",
+							"next": "ranger",
+							"set": {
+								"ranger_requested": true
+							}
+						}
+					]
+				},
+				"dispatch": {
+					"text": "A patrol car is eight minutes out on the forest road.",
+					"choices": [
+						{
+							"text": "Ask for his exact location",
+							"next": "location",
+							"set": {
+								"location_known": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"location": {
+					"text": "Kilometre marker 14, near the lay-by.",
+					"choices": [
+						{
+							"text": "Relay it to units",
+							"next": "relayed",
+							"set": {
+								"location_relayed": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"warn": {
+					"text": "He is putting his hazard lights on.",
+					"choices": []
+				},
+				"ranger": {
+					"text": "The ranger service is being contacted.",
+					"choices": []
+				},
+				"relayed": {
+					"text": "Units have the location.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "bin_fire_alley",
+			"kind": "fire",
+			"title": "Bin fire behind the flats",
+			"weight": 1.8,
+			"services": [
+				"fire"
+			],
+			"required_units": 1,
+			"base_resolve_minutes": 10,
+			"deterioration_rate": 0.8,
+			"dialogue": {
+				"start": {
+					"text": "A resident reports a bin on fire behind the flats and the flames are near a wooden fence.",
+					"choices": [
+						{
+							"text": "Ask how close the fence is",
+							"next": "fence"
+						},
+						{
+							"text": "Send an engine",
+							"next": "dispatch",
+							"set": {
+								"fire_dispatched": true
+							}
+						}
+					]
+				},
+				"fence": {
+					"text": "Two meters, and there is a gas meter on the wall.",
+					"choices": [
+						{
+							"text": "Warn the crew about the gas meter",
+							"next": "gas",
+							"set": {
+								"gas_meter_flagged": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "An engine is rolling, seven minutes out.",
+					"choices": [
+						{
+							"text": "Ask if anyone is trying to put it out",
+							"next": "putting"
+						},
+						{
+							"text": "Ask about smoke entering the flats",
+							"next": "smoke"
+						}
+					]
+				},
+				"putting": {
+					"text": "A neighbour is throwing water on it from a bucket.",
+					"choices": [
+						{
+							"text": "Tell him to stop and move back",
+							"next": "stop",
+							"set": {
+								"bystander_warned": true
+							}
+						},
+						{
+							"text": "Thank him and let him continue",
+							"next": "continue",
+							"set": {
+								"bucket_kept": true
+							}
+						}
+					]
+				},
+				"smoke": {
+					"text": "Smoke is drifting into the ground-floor windows.",
+					"choices": [
+						{
+							"text": "Tell residents to close windows",
+							"next": "windows",
+							"set": {
+								"windows_advised": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"gas": {
+					"text": "Crew is warned and will bring a gas monitor.",
+					"choices": []
+				},
+				"stop": {
+					"text": "He steps back, the flames are getting taller.",
+					"choices": []
+				},
+				"continue": {
+					"text": "He keeps the bucket going, the bin is hissing.",
+					"choices": []
+				},
+				"windows": {
+					"text": "Residents are closing windows.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "car_fire_garage",
+			"kind": "fire",
+			"title": "Car fire in underground garage",
+			"weight": 0.8,
+			"services": [
+				"fire",
+				"police",
+				"ambulance"
+			],
+			"required_units": 4,
+			"base_resolve_minutes": 25,
+			"deterioration_rate": 2.8,
+			"dialogue": {
+				"start": {
+					"text": "Smoke is pouring from the underground garage of an apartment block and a car alarm is going off.",
+					"choices": [
+						{
+							"text": "Ask if anyone is inside the garage",
+							"next": "people"
+						},
+						{
+							"text": "Dispatch fire and police",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask if the building is being evacuated",
+							"next": "evacuation"
+						}
+					]
+				},
+				"evacuation": {
+					"text": "People are coming out of the stairwell, some in pyjamas.",
+					"choices": [
+						{
+							"text": "Ask if everyone is out",
+							"next": "out"
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"people": {
+					"text": "A man says his neighbour went down for his car.",
+					"choices": [
+						{
+							"text": "Tell the neighbour to get out on foot",
+							"next": "neighbour",
+							"set": {
+								"neighbour_reached": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Fire and police are rolling. The garage fills with smoke.",
+					"choices": [
+						{
+							"text": "Ask about the gas boiler in the basement",
+							"next": "gas"
+						},
+						{
+							"text": "Ask if the residents are out",
+							"next": "out"
+						}
+					]
+				},
+				"gas": {
+					"text": "The boiler room is next to the garage entrance.",
+					"choices": [
+						{
+							"text": "Warn the crew",
+							"next": "gas_warning",
+							"set": {
+								"gas_risk_known": true
+							}
+						},
+						{
+							"text": "Ask people to move across the street",
+							"next": "move",
+							"set": {
+								"evacuation_advised": true
+							}
+						}
+					]
+				},
+				"out": {
+					"text": "Most residents are on the street, one flat is unaccounted for.",
+					"choices": [
+						{
+							"text": "Start a headcount with the building manager",
+							"next": "count",
+							"set": {
+								"headcount_started": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"neighbour": {
+					"text": "He is running back up the ramp with his car keys.",
+					"choices": [
+						{
+							"text": "Keep him out of the garage",
+							"next": "keep_back",
+							"set": {
+								"no_reentry_advised": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"keep_back": {
+					"text": "Two neighbours hold him at the garage entrance while crews pass.",
+					"choices": []
+				},
+				"gas_warning": {
+					"text": "Fire acknowledges and will cut the gas first.",
+					"choices": []
+				},
+				"move": {
+					"text": "Residents are moving to the opposite pavement.",
+					"choices": []
+				},
+				"count": {
+					"text": "The missing flat is empty, the tenants are away.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "chimney_fire",
+			"kind": "fire",
+			"title": "Chimney fire in a townhouse",
+			"weight": 1.2,
+			"services": [
+				"fire"
+			],
+			"required_units": 2,
+			"base_resolve_minutes": 20,
+			"deterioration_rate": 1.2,
+			"dialogue": {
+				"start": {
+					"text": "An old townhouse resident reports sparks and thick smoke from the chimney and a roaring sound.",
+					"choices": [
+						{
+							"text": "Ask if the fire is spreading to the roof",
+							"next": "roof"
+						},
+						{
+							"text": "Send an engine",
+							"next": "dispatch",
+							"set": {
+								"fire_dispatched": true
+							}
+						}
+					]
+				},
+				"roof": {
+					"text": "There is smoke coming from the eaves, but no flames visible.",
+					"choices": [
+						{
+							"text": "Tell them to stop using the fireplace",
+							"next": "stop",
+							"set": {
+								"fire_use_stopped": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"stop": {
+					"text": "They have put out the fire in the grate and moved furniture away.",
+					"choices": [
+						{
+							"text": "Ask them to leave the house",
+							"next": "leave",
+							"set": {
+								"evacuation_advised": true
+							}
+						},
+						{
+							"text": "Ask if the chimney is brick",
+							"next": "brick"
+						}
+					]
+				},
+				"brick": {
+					"text": "It is an old brick chimney with a liner.",
+					"choices": []
+				},
+				"dispatch": {
+					"text": "An engine is rolling with a chimney kit, nine minutes out.",
+					"choices": [
+						{
+							"text": "Ask if anyone is inside",
+							"next": "inside"
+						},
+						{
+							"text": "Ask about the neighbours' houses",
+							"next": "neighbours"
+						}
+					]
+				},
+				"neighbours": {
+					"text": "The houses are joined in a row, all with people home.",
+					"choices": [
+						{
+							"text": "Warn the neighbours to check their lofts",
+							"next": "warn",
+							"set": {
+								"neighbours_warned": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"inside": {
+					"text": "The residents are still inside with their cat.",
+					"choices": [
+						{
+							"text": "Tell them to get out now",
+							"next": "leave",
+							"set": {
+								"evacuation_advised": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"leave": {
+					"text": "They are outside on the pavement. The engine is two minutes away.",
+					"choices": [
+						{
+							"text": "Ask them to watch the roof",
+							"next": "watch",
+							"set": {
+								"roof_watched": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"watch": {
+					"text": "They see nothing new, just smoke.",
+					"choices": []
+				},
+				"warn": {
+					"text": "Neighbours are checking their lofts.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "server_room_fire",
+			"kind": "fire",
+			"title": "Electrical fire in a server room",
+			"weight": 0.6,
+			"services": [
+				"fire",
+				"police"
+			],
+			"required_units": 3,
+			"base_resolve_minutes": 25,
+			"deterioration_rate": 2.0,
+			"dialogue": {
+				"start": {
+					"text": "An office manager reports an electrical burning smell and smoke from the server room, staff evacuating.",
+					"choices": [
+						{
+							"text": "Ask if the fire is visible",
+							"next": "visible"
+						},
+						{
+							"text": "Send fire and police",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask if everyone is out",
+							"next": "out"
+						}
+					]
+				},
+				"out": {
+					"text": "The office is evacuated and accounted for at the car park.",
+					"choices": [
+						{
+							"text": "Tell them not to re-enter",
+							"next": "no_reentry",
+							"set": {
+								"no_reentry_advised": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"visible": {
+					"text": "No flames, but sparks are coming from a rack and the room is hot.",
+					"choices": [
+						{
+							"text": "Tell them to cut the power if it is safe",
+							"next": "power",
+							"set": {
+								"power_cut_requested": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Fire and police are rolling, six minutes out.",
+					"choices": [
+						{
+							"text": "Ask about the power supply",
+							"next": "power"
+						},
+						{
+							"text": "Ask about the smoke spread",
+							"next": "smoke"
+						}
+					]
+				},
+				"power": {
+					"text": "The breaker is in the corridor and the manager can reach it.",
+					"choices": [
+						{
+							"text": "Walk him through cutting it",
+							"next": "cut",
+							"set": {
+								"power_cut": true
+							}
+						},
+						{
+							"text": "Tell him to wait for fire",
+							"next": "wait",
+							"set": {
+								"wait_for_fire": true
+							}
+						}
+					]
+				},
+				"smoke": {
+					"text": "Smoke is spreading through the ceiling vents to the second floor.",
+					"choices": [
+						{
+							"text": "Tell them to move to the far car park",
+							"next": "move",
+							"set": {
+								"assembly_point": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"cut": {
+					"text": "The power is off, the sparks have stopped, the smoke continues.",
+					"choices": []
+				},
+				"wait": {
+					"text": "He stays clear of the room.",
+					"choices": []
+				},
+				"no_reentry": {
+					"text": "Staff are staying at the car park.",
+					"choices": []
+				},
+				"move": {
+					"text": "The staff are at the far car park.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "care_home_alarm",
+			"kind": "fire",
+			"title": "Smoke alarm in a care home",
+			"weight": 0.7,
+			"services": [
+				"fire",
+				"ambulance"
+			],
+			"required_units": 4,
+			"base_resolve_minutes": 25,
+			"deterioration_rate": 2.2,
+			"dialogue": {
+				"start": {
+					"text": "The night manager of a care home reports smoke on the second floor and residents who cannot walk being moved.",
+					"choices": [
+						{
+							"text": "Ask if the fire is visible",
+							"next": "visible"
+						},
+						{
+							"text": "Send fire and ambulances",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask how many residents need help",
+							"next": "residents"
+						}
+					]
+				},
+				"residents": {
+					"text": "Twelve residents on the second floor, several in wheelchairs.",
+					"choices": [
+						{
+							"text": "Ask staff to start moving them to the dining room",
+							"next": "move",
+							"set": {
+								"evacuation_started": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"move": {
+					"text": "The dining room is on the ground floor at the far end.",
+					"choices": [
+						{
+							"text": "Keep the corridor doors closed",
+							"next": "doors",
+							"set": {
+								"doors_advised": true
+							}
+						},
+						{
+							"text": "Ask about the smoke source",
+							"next": "visible"
+						}
+					]
+				},
+				"visible": {
+					"text": "Smoke is coming from a storage room, no flames yet.",
+					"choices": [
+						{
+							"text": "Tell them to close the storage door",
+							"next": "door",
+							"set": {
+								"door_closed": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Engines and three ambulances are rolling.",
+					"choices": [
+						{
+							"text": "Ask about oxygen cylinders",
+							"next": "oxygen"
+						},
+						{
+							"text": "Ask about the residents' mobility",
+							"next": "mobility"
+						}
+					]
+				},
+				"mobility": {
+					"text": "Many need lifting, some have oxygen.",
+					"choices": [
+						{
+							"text": "Relay it to the crews",
+							"next": "relayed",
+							"set": {
+								"needs_relayed": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"oxygen": {
+					"text": "Several residents are on oxygen in their rooms.",
+					"choices": [
+						{
+							"text": "Warn the crew about oxygen",
+							"next": "oxygen_warning",
+							"set": {
+								"oxygen_risk_known": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"door": {
+					"text": "The storage door is shut.",
+					"choices": []
+				},
+				"doors": {
+					"text": "Corridor doors are being closed.",
+					"choices": []
+				},
+				"relayed": {
+					"text": "Crews acknowledge the mobility needs.",
+					"choices": []
+				},
+				"oxygen_warning": {
+					"text": "Fire acknowledges and moves the oxygen residents first.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "factory_fire_paint",
+			"kind": "fire",
+			"title": "Paint factory fire",
+			"weight": 0.5,
+			"services": [
+				"fire",
+				"ambulance",
+				"police"
+			],
+			"required_units": 6,
+			"base_resolve_minutes": 45,
+			"deterioration_rate": 3.0,
+			"dialogue": {
+				"start": {
+					"text": "Flames and black smoke from a paint factory on the industrial estate, workers running out.",
+					"choices": [
+						{
+							"text": "Ask how many workers are out",
+							"next": "workers"
+						},
+						{
+							"text": "Dispatch fire, ambulances and police",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask what is burning",
+							"next": "burning"
+						}
+					]
+				},
+				"burning": {
+					"text": "Paint and solvents, with drums stored along the wall.",
+					"choices": [
+						{
+							"text": "Warn the crew about the drums",
+							"next": "drums",
+							"set": {
+								"hazmat_known": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"workers": {
+					"text": "About forty are out front, two are missing from the mixing room.",
+					"choices": [
+						{
+							"text": "Relay the missing workers",
+							"next": "missing",
+							"set": {
+								"missing_known": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Three engines, two ambulances and police are rolling.",
+					"choices": [
+						{
+							"text": "Ask about injuries",
+							"next": "injuries"
+						},
+						{
+							"text": "Ask about the wind",
+							"next": "wind"
+						}
+					]
+				},
+				"injuries": {
+					"text": "Two men have burns on their arms and one is coughing badly.",
+					"choices": [
+						{
+							"text": "Prioritise ambulances",
+							"next": "ambulances",
+							"set": {
+								"medical_priority": true
+							}
+						},
+						{
+							"text": "Ask about the missing men",
+							"next": "missing"
+						}
+					]
+				},
+				"wind": {
+					"text": "The smoke is blowing toward the housing estate.",
+					"choices": [
+						{
+							"text": "Warn residents to close windows",
+							"next": "windows",
+							"set": {
+								"neighbours_warned": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"drums": {
+					"text": "The crew is told and is keeping back from the wall.",
+					"choices": []
+				},
+				"missing": {
+					"text": "Fire teams are being sent to the mixing room.",
+					"choices": []
+				},
+				"ambulances": {
+					"text": "Ambulances are arriving at the gate.",
+					"choices": []
+				},
+				"windows": {
+					"text": "An alert is being passed to the estate.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "laundrette_fire",
+			"kind": "fire",
+			"title": "Laundrette fire with a flat above",
+			"weight": 1.0,
+			"services": [
+				"fire",
+				"ambulance"
+			],
+			"required_units": 2,
+			"base_resolve_minutes": 18,
+			"deterioration_rate": 1.8,
+			"dialogue": {
+				"start": {
+					"text": "Smoke from a laundrette with a flat above, and a woman shouts that her baby is upstairs.",
+					"choices": [
+						{
+							"text": "Ask if the baby is actually in the flat",
+							"next": "baby"
+						},
+						{
+							"text": "Send fire and an ambulance",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Tell her not to go back in",
+							"next": "no_entry"
+						}
+					]
+				},
+				"no_entry": {
+					"text": "She is crying by the door, saying the pram is by the stairs.",
+					"choices": [
+						{
+							"text": "Reassure her the crew will go in",
+							"next": "reassure",
+							"set": {
+								"mother_coached": true
+							}
+						},
+						{
+							"text": "Ask where exactly the baby is",
+							"next": "baby"
+						}
+					]
+				},
+				"baby": {
+					"text": "The baby was asleep in the back room, she thinks.",
+					"choices": [
+						{
+							"text": "Get her away from the door",
+							"next": "away",
+							"set": {
+								"moved_away": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "An engine and ambulance are rolling. Smoke is coming from the flat windows.",
+					"choices": [
+						{
+							"text": "Ask about other people in the building",
+							"next": "others"
+						},
+						{
+							"text": "Ask about the baby",
+							"next": "baby"
+						}
+					]
+				},
+				"others": {
+					"text": "The laundrette owner is out, two customers are out, maybe a dog upstairs.",
+					"choices": [
+						{
+							"text": "Relay the dog to the crew",
+							"next": "dog",
+							"set": {
+								"dog_known": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"away": {
+					"text": "She is across the road, watching the windows.",
+					"choices": []
+				},
+				"reassure": {
+					"text": "She is still crying but not trying the door.",
+					"choices": []
+				},
+				"dog": {
+					"text": "Fire is told about the dog.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "boat_fire_marina",
+			"kind": "fire",
+			"title": "Boat fire at the marina",
+			"weight": 0.6,
+			"services": [
+				"fire",
+				"ambulance",
+				"police"
+			],
+			"required_units": 3,
+			"base_resolve_minutes": 25,
+			"deterioration_rate": 2.4,
+			"dialogue": {
+				"start": {
+					"text": "A boat at the marina is on fire and drifting toward the fuel pontoon.",
+					"choices": [
+						{
+							"text": "Ask if anyone is aboard",
+							"next": "aboard"
+						},
+						{
+							"text": "Send fire and police",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask if the fuel pontoon is exposed",
+							"next": "pontoon"
+						}
+					]
+				},
+				"pontoon": {
+					"text": "The burning boat is twenty meters from the fuel pumps.",
+					"choices": [
+						{
+							"text": "Warn the marina to cut fuel",
+							"next": "fuel",
+							"set": {
+								"fuel_cut_requested": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"aboard": {
+					"text": "A man jumped into the water and is being pulled out by a neighbour.",
+					"choices": [
+						{
+							"text": "Send an ambulance as well",
+							"next": "dispatch",
+							"set": {
+								"ambulance_requested": true
+							}
+						},
+						{
+							"text": "Ask if anyone else is aboard",
+							"next": "else"
+						}
+					]
+				},
+				"else": {
+					"text": "The owner says his dog may be on the boat.",
+					"choices": [
+						{
+							"text": "Tell him not to swim back",
+							"next": "swim",
+							"set": {
+								"no_reentry_advised": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Fire boat and an engine are rolling, police are clearing the quay.",
+					"choices": [
+						{
+							"text": "Ask about the person in the water",
+							"next": "water"
+						},
+						{
+							"text": "Ask about the fuel pontoon",
+							"next": "pontoon"
+						}
+					]
+				},
+				"water": {
+					"text": "He is on the dock, coughing, cold but conscious.",
+					"choices": [
+						{
+							"text": "Keep him warm until the crew arrives",
+							"next": "warm",
+							"set": {
+								"caller_coached": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"fuel": {
+					"text": "Marina staff are shutting the fuel lines.",
+					"choices": []
+				},
+				"swim": {
+					"text": "He stays on the dock, watching the flames.",
+					"choices": []
+				},
+				"warm": {
+					"text": "A blanket is wrapped around him.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "sinkhole_street",
+			"kind": "disaster",
+			"title": "Sinkhole swallows a parked car",
+			"weight": 0.4,
+			"services": [
+				"fire",
+				"police"
+			],
+			"required_units": 3,
+			"base_resolve_minutes": 30,
+			"deterioration_rate": 1.6,
+			"dialogue": {
+				"start": {
+					"text": "A sinkhole has opened in the road and a parked car has dropped into it, water running underneath.",
+					"choices": [
+						{
+							"text": "Ask if anyone was in the car",
+							"next": "car"
+						},
+						{
+							"text": "Send fire and police",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask how big the hole is",
+							"next": "size"
+						}
+					]
+				},
+				"size": {
+					"text": "About four meters across and growing at the edge.",
+					"choices": [
+						{
+							"text": "Tell people to keep back",
+							"next": "back",
+							"set": {
+								"perimeter_advised": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"car": {
+					"text": "The car is empty, the alarm is going off.",
+					"choices": [
+						{
+							"text": "Ask about nearby buildings",
+							"next": "buildings"
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"buildings": {
+					"text": "A bakery next door has people inside.",
+					"choices": [
+						{
+							"text": "Evacuate the bakery",
+							"next": "evacuate",
+							"set": {
+								"evacuation_advised": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Fire and police are rolling, and the water company is being contacted.",
+					"choices": [
+						{
+							"text": "Ask about gas lines",
+							"next": "gas"
+						},
+						{
+							"text": "Ask if the hole is still growing",
+							"next": "growing"
+						}
+					]
+				},
+				"gas": {
+					"text": "There is a gas main under that street.",
+					"choices": [
+						{
+							"text": "Warn the crew",
+							"next": "gas_warning",
+							"set": {
+								"gas_risk_known": true
+							}
+						},
+						{
+							"text": "Ask people to move further back",
+							"next": "back"
+						}
+					]
+				},
+				"growing": {
+					"text": "The edge just crumbled another meter.",
+					"choices": [
+						{
+							"text": "Push everyone back a block",
+							"next": "perimeter",
+							"set": {
+								"wider_perimeter": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"back": {
+					"text": "People are moving away from the edge.",
+					"choices": []
+				},
+				"evacuate": {
+					"text": "The bakery staff and customers are outside.",
+					"choices": []
+				},
+				"gas_warning": {
+					"text": "Fire acknowledges, the gas company is en route.",
+					"choices": []
+				},
+				"perimeter": {
+					"text": "The street is being emptied.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "water_main_burst",
+			"kind": "disaster",
+			"title": "Water main bursts at the junction",
+			"weight": 0.6,
+			"services": [
+				"fire",
+				"police"
+			],
+			"required_units": 2,
+			"base_resolve_minutes": 30,
+			"deterioration_rate": 1.2,
+			"dialogue": {
+				"start": {
+					"text": "A water main has burst and water is shooting a meter into the air, flooding the junction.",
+					"choices": [
+						{
+							"text": "Ask if it is near any substations",
+							"next": "substations"
+						},
+						{
+							"text": "Send fire and police",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask if any cars are stuck",
+							"next": "cars"
+						}
+					]
+				},
+				"cars": {
+					"text": "Two cars have stalled in the water under the bridge.",
+					"choices": [
+						{
+							"text": "Ask if anyone is inside",
+							"next": "inside"
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"substations": {
+					"text": "There is an electrical cabinet on the corner.",
+					"choices": [
+						{
+							"text": "Warn the crew",
+							"next": "cabinet",
+							"set": {
+								"electrical_risk": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"inside": {
+					"text": "A driver is sitting in one car with the window down.",
+					"choices": [
+						{
+							"text": "Tell them to get out and move to higher ground",
+							"next": "out",
+							"set": {
+								"driver_advised": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Fire and police are rolling, the water company is being paged.",
+					"choices": [
+						{
+							"text": "Ask about the water depth",
+							"next": "depth"
+						},
+						{
+							"text": "Ask about the electrical cabinet",
+							"next": "substations"
+						}
+					]
+				},
+				"depth": {
+					"text": "Knee-deep at the junction and rising.",
+					"choices": [
+						{
+							"text": "Ask people to avoid the junction",
+							"next": "avoid",
+							"set": {
+								"area_closed": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"out": {
+					"text": "The driver is out and on the pavement.",
+					"choices": []
+				},
+				"cabinet": {
+					"text": "The cabinet is humming and water is lapping it.",
+					"choices": [
+						{
+							"text": "Ask the power company to cut the road supply",
+							"next": "power",
+							"set": {
+								"power_cut_requested": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"avoid": {
+					"text": "The junction is being cordoned.",
+					"choices": []
+				},
+				"power": {
+					"text": "Power is being cut to the cabinet.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "power_outage_hospital",
+			"kind": "disaster",
+			"title": "Power failure at the hospital",
+			"weight": 0.5,
+			"services": [
+				"fire",
+				"police",
+				"ambulance"
+			],
+			"required_units": 5,
+			"base_resolve_minutes": 40,
+			"deterioration_rate": 2.0,
+			"dialogue": {
+				"start": {
+					"text": "The hospital reports a partial power failure and backup generators are running, but one ward is dark.",
+					"choices": [
+						{
+							"text": "Ask if patients are on life support",
+							"next": "life"
+						},
+						{
+							"text": "Send fire and police to help",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask what is affected",
+							"next": "affected"
+						}
+					]
+				},
+				"affected": {
+					"text": "Two wards and the lifts, the theatre is on backup.",
+					"choices": [
+						{
+							"text": "Ask about the theatre patients",
+							"next": "theatre"
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"life": {
+					"text": "Several ventilators and a dialysis ward are on generator power.",
+					"choices": [
+						{
+							"text": "Confirm the generators are stable",
+							"next": "generators",
+							"set": {
+								"generators_checked": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"theatre": {
+					"text": "There is a surgery in progress on the third floor.",
+					"choices": [
+						{
+							"text": "Warn the crew about the theatre",
+							"next": "theatre_warning",
+							"set": {
+								"theatre_flagged": true
+							}
+						},
+						{
+							"text": "Ask if the lifts are working",
+							"next": "lifts"
+						}
+					]
+				},
+				"lifts": {
+					"text": "The lifts are out, stairwells are lit by emergency lights.",
+					"choices": []
+				},
+				"dispatch": {
+					"text": "Fire is rolling with generators, police are controlling traffic at the entrance.",
+					"choices": [
+						{
+							"text": "Ask about oxygen supply",
+							"next": "oxygen"
+						},
+						{
+							"text": "Ask if any patients are trapped in lifts",
+							"next": "trapped"
+						}
+					]
+				},
+				"trapped": {
+					"text": "Two people may be in a lift, one is a visitor.",
+					"choices": [
+						{
+							"text": "Ask fire to prioritise the lift",
+							"next": "priority",
+							"set": {
+								"lift_priority": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"oxygen": {
+					"text": "Oxygen is supplied from a tank, not electrically, so it is fine.",
+					"choices": [
+						{
+							"text": "Relay that to the ward",
+							"next": "relayed",
+							"set": {
+								"ward_reassured": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"generators": {
+					"text": "The generators are running but low on fuel.",
+					"choices": [
+						{
+							"text": "Request a fuel delivery",
+							"next": "fuel",
+							"set": {
+								"fuel_requested": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"theatre_warning": {
+					"text": "Crews know about the surgery.",
+					"choices": []
+				},
+				"priority": {
+					"text": "Fire is heading for the lift.",
+					"choices": []
+				},
+				"relayed": {
+					"text": "The ward is reassured.",
+					"choices": []
+				},
+				"fuel": {
+					"text": "A fuel tanker is being dispatched.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "landslide_hillside",
+			"kind": "disaster",
+			"title": "Landslide buries a house",
+			"weight": 0.5,
+			"services": [
+				"fire",
+				"police",
+				"ambulance"
+			],
+			"required_units": 5,
+			"base_resolve_minutes": 40,
+			"deterioration_rate": 2.6,
+			"dialogue": {
+				"start": {
+					"text": "Heavy rain has sent mud and trees down a hillside and a house at the bottom is half buried.",
+					"choices": [
+						{
+							"text": "Ask if someone is inside the house",
+							"next": "house"
+						},
+						{
+							"text": "Send fire, police and ambulances",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask if the slide is still moving",
+							"next": "moving"
+						}
+					]
+				},
+				"moving": {
+					"text": "Yes, slowly, and the road above is cracking.",
+					"choices": [
+						{
+							"text": "Evacuate the houses below",
+							"next": "evacuate",
+							"set": {
+								"evacuation_advised": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"house": {
+					"text": "A family of three lives there, one is shouting from a window.",
+					"choices": [
+						{
+							"text": "Tell them to get to the top floor",
+							"next": "upstairs",
+							"set": {
+								"residents_advised": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Units rolling, plus heavy rescue. The hillside road is closed.",
+					"choices": [
+						{
+							"text": "Ask about other houses",
+							"next": "others"
+						},
+						{
+							"text": "Ask about the family in the window",
+							"next": "house"
+						}
+					]
+				},
+				"others": {
+					"text": "Two more houses are below the slope.",
+					"choices": [
+						{
+							"text": "Evacuate them",
+							"next": "evacuate"
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"upstairs": {
+					"text": "They are on the first floor and the mud is in the kitchen.",
+					"choices": [
+						{
+							"text": "Keep them talking",
+							"next": "keeping_talking",
+							"set": {
+								"callers_coached": true
+							}
+						},
+						{
+							"text": "Ask if anyone is hurt",
+							"next": "hurt"
+						}
+					]
+				},
+				"hurt": {
+					"text": "One child has a cut on his head from the window.",
+					"choices": [
+						{
+							"text": "Send an ambulance",
+							"next": "ambulance",
+							"set": {
+								"ambulance_requested": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"evacuate": {
+					"text": "Police are knocking on doors and moving people up the road.",
+					"choices": []
+				},
+				"keeping_talking": {
+					"text": "Fire is cutting a path to the house.",
+					"choices": []
+				},
+				"ambulance": {
+					"text": "An ambulance is staging at the top of the hill.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "hail_storm_damage",
+			"kind": "disaster",
+			"title": "Hail storm smashes windows",
+			"weight": 0.9,
+			"services": [
+				"fire",
+				"police",
+				"ambulance"
+			],
+			"required_units": 4,
+			"base_resolve_minutes": 25,
+			"deterioration_rate": 1.4,
+			"dialogue": {
+				"start": {
+					"text": "Golf-ball hail has smashed windows across several streets and a bus shelter has collapsed.",
+					"choices": [
+						{
+							"text": "Ask if anyone is hurt",
+							"next": "hurt"
+						},
+						{
+							"text": "Send police and ambulances",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask how many buildings are affected",
+							"next": "buildings"
+						}
+					]
+				},
+				"buildings": {
+					"text": "At least a dozen windows are out and a shop awning has fallen.",
+					"choices": [
+						{
+							"text": "Ask for a damage priority list",
+							"next": "priority",
+							"set": {
+								"damage_logged": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"hurt": {
+					"text": "A woman is bleeding from flying glass at the bus stop.",
+					"choices": [
+						{
+							"text": "Send an ambulance first",
+							"next": "ambulance",
+							"set": {
+								"ambulance_requested": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Units rolling. The storm is easing but the streets are full of debris.",
+					"choices": [
+						{
+							"text": "Ask about trapped people",
+							"next": "trapped"
+						},
+						{
+							"text": "Ask about power lines",
+							"next": "power"
+						}
+					]
+				},
+				"power": {
+					"text": "A line is down across a driveway, sparking.",
+					"choices": [
+						{
+							"text": "Warn people to stay clear",
+							"next": "power_warning",
+							"set": {
+								"power_line_risk": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"trapped": {
+					"text": "The bus shelter roof is on a man's legs.",
+					"choices": [
+						{
+							"text": "Send fire with lifting gear",
+							"next": "heavy",
+							"set": {
+								"heavy_rescue_requested": true
+							}
+						},
+						{
+							"text": "Tell bystanders to lift it",
+							"next": "lift"
+						}
+					]
+				},
+				"lift": {
+					"text": "Two men are lifting the panel, the trapped man is pulling free.",
+					"choices": []
+				},
+				"priority": {
+					"text": "Windows, a shop awning, and the bus shelter are the worst.",
+					"choices": []
+				},
+				"ambulance": {
+					"text": "An ambulance is heading to the bus stop.",
+					"choices": []
+				},
+				"power_warning": {
+					"text": "People are being kept away from the line.",
+					"choices": []
+				},
+				"heavy": {
+					"text": "Fire is rolling with lifting gear.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "dam_gate_alarm",
+			"kind": "disaster",
+			"title": "Dam gate alarm upstream",
+			"weight": 0.3,
+			"services": [
+				"fire",
+				"police",
+				"ambulance"
+			],
+			"required_units": 6,
+			"base_resolve_minutes": 45,
+			"deterioration_rate": 2.8,
+			"dialogue": {
+				"start": {
+					"text": "The dam operator reports a gate sensor alarm and water spilling higher than normal upstream.",
+					"choices": [
+						{
+							"text": "Ask if the dam is structurally sound",
+							"next": "sound"
+						},
+						{
+							"text": "Send fire, police and an ambulance",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask how high the water is",
+							"next": "water"
+						}
+					]
+				},
+				"water": {
+					"text": "It is a meter from the top of the spillway and rising.",
+					"choices": [
+						{
+							"text": "Warn the riverside district",
+							"next": "warn",
+							"set": {
+								"downstream_warned": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"sound": {
+					"text": "The engineer says the wall is fine but the gate may be stuck.",
+					"choices": [
+						{
+							"text": "Ask them to try the backup gate",
+							"next": "backup",
+							"set": {
+								"backup_gate_requested": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Units rolling. The river level is being monitored downstream.",
+					"choices": [
+						{
+							"text": "Ask about the flood siren",
+							"next": "siren",
+							"set": {
+								"siren_requested": true
+							}
+						},
+						{
+							"text": "Ask about the riverside homes",
+							"next": "homes"
+						}
+					]
+				},
+				"homes": {
+					"text": "About sixty homes are along the lower riverbank.",
+					"choices": [
+						{
+							"text": "Start evacuations",
+							"next": "evacuate",
+							"set": {
+								"evacuation_advised": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"warn": {
+					"text": "Police are driving through the riverside with loudspeakers.",
+					"choices": []
+				},
+				"backup": {
+					"text": "The backup gate is opening slowly.",
+					"choices": []
+				},
+				"siren": {
+					"text": "The flood siren is being tested.",
+					"choices": []
+				},
+				"evacuate": {
+					"text": "Buses are being sent to the riverside.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "ice_storm_lines",
+			"kind": "disaster",
+			"title": "Ice storm brings lines down",
+			"weight": 0.5,
+			"services": [
+				"fire",
+				"police"
+			],
+			"required_units": 4,
+			"base_resolve_minutes": 35,
+			"deterioration_rate": 1.8,
+			"dialogue": {
+				"start": {
+					"text": "An ice storm has brought power lines down across three streets and a transformer is arcing.",
+					"choices": [
+						{
+							"text": "Ask if any lines are on cars or houses",
+							"next": "lines"
+						},
+						{
+							"text": "Send fire and police",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask if the power company is coming",
+							"next": "power"
+						}
+					]
+				},
+				"power": {
+					"text": "The company has a crew two hours out.",
+					"choices": [
+						{
+							"text": "Ask for an emergency crew",
+							"next": "emergency",
+							"set": {
+								"emergency_crew_requested": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"lines": {
+					"text": "One line is across a parked car and another is touching a porch.",
+					"choices": [
+						{
+							"text": "Warn everyone to stay inside",
+							"next": "inside",
+							"set": {
+								"shelter_advised": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Fire and police are rolling, slowly on the icy roads.",
+					"choices": [
+						{
+							"text": "Ask about blocked roads",
+							"next": "roads"
+						},
+						{
+							"text": "Ask about the transformer",
+							"next": "transformer"
+						}
+					]
+				},
+				"transformer": {
+					"text": "It is arcing and buzzing at the top of the pole.",
+					"choices": [
+						{
+							"text": "Ask the power company to cut it",
+							"next": "cut",
+							"set": {
+								"power_cut_requested": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"roads": {
+					"text": "Two roads are blocked by fallen branches and lines.",
+					"choices": [
+						{
+							"text": "Ask police to close them",
+							"next": "close",
+							"set": {
+								"roads_closed": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"inside": {
+					"text": "Neighbours are inside, watching the sparks.",
+					"choices": []
+				},
+				"emergency": {
+					"text": "An emergency crew is being called in.",
+					"choices": []
+				},
+				"cut": {
+					"text": "The power company is switching off the line.",
+					"choices": []
+				},
+				"close": {
+					"text": "Police are closing the icy roads.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "scaffolding_storm",
+			"kind": "disaster",
+			"title": "Storm tears scaffolding loose",
+			"weight": 0.7,
+			"services": [
+				"fire",
+				"police",
+				"ambulance"
+			],
+			"required_units": 4,
+			"base_resolve_minutes": 30,
+			"deterioration_rate": 2.0,
+			"dialogue": {
+				"start": {
+					"text": "Storm gusts have torn scaffolding off a building site and it is hanging over the pavement.",
+					"choices": [
+						{
+							"text": "Ask if anyone is under it",
+							"next": "under"
+						},
+						{
+							"text": "Send fire, police and an ambulance",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask if it is still moving",
+							"next": "moving"
+						}
+					]
+				},
+				"moving": {
+					"text": "It is swaying and bits are falling into the road.",
+					"choices": [
+						{
+							"text": "Close the street",
+							"next": "close",
+							"set": {
+								"street_closed": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"under": {
+					"text": "A pedestrian is pinned against a wall under a pole.",
+					"choices": [
+						{
+							"text": "Keep everyone back",
+							"next": "back",
+							"set": {
+								"perimeter_advised": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Units rolling. The site manager is being called.",
+					"choices": [
+						{
+							"text": "Ask if workers are still up there",
+							"next": "workers",
+							"set": {
+								"workers_checked": true
+							}
+						},
+						{
+							"text": "Ask about the pinned pedestrian",
+							"next": "pedestrian"
+						}
+					]
+				},
+				"pedestrian": {
+					"text": "He is conscious, his shoulder is pinned.",
+					"choices": [
+						{
+							"text": "Reassure him and keep him still",
+							"next": "still",
+							"set": {
+								"caller_coached": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"workers": {
+					"text": "The site is empty, the crew left when the wind warning came.",
+					"choices": []
+				},
+				"close": {
+					"text": "Police are closing the street both ways.",
+					"choices": []
+				},
+				"back": {
+					"text": "Bystanders are moving back.",
+					"choices": []
+				},
+				"still": {
+					"text": "He is staying still while fire lifts the pole.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "climate_sit_in",
+			"kind": "protest",
+			"title": "Sit-in blocks coal terminal",
+			"weight": 1.2,
+			"services": [
+				"police"
+			],
+			"required_units": 2,
+			"base_resolve_minutes": 20,
+			"deterioration_rate": 0.5,
+			"dialogue": {
+				"start": {
+					"text": "About fifty activists have sat down across the entrance of a coal terminal and trucks cannot leave.",
+					"choices": [
+						{
+							"text": "Ask if it is peaceful",
+							"next": "peaceful"
+						},
+						{
+							"text": "Send police to keep order",
+							"next": "dispatch",
+							"set": {
+								"police_dispatched": true
+							}
+						}
+					]
+				},
+				"peaceful": {
+					"text": "Yes, they are singing and holding banners, no aggression.",
+					"choices": [
+						{
+							"text": "Ask police to liaise with organisers",
+							"next": "liaise",
+							"set": {
+								"organiser_contact": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Patrol units are arriving, the drivers are honking.",
+					"choices": [
+						{
+							"text": "Ask if the trucks are blocking the road",
+							"next": "trucks"
+						},
+						{
+							"text": "Ask about counter-protesters",
+							"next": "counter"
+						}
+					]
+				},
+				"trucks": {
+					"text": "A line of trucks is backed up to the main road.",
+					"choices": [
+						{
+							"text": "Ask police to redirect trucks",
+							"next": "redirect",
+							"set": {
+								"traffic_rerouted": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"counter": {
+					"text": "A group of workers is shouting at the protestors.",
+					"choices": [
+						{
+							"text": "Keep the groups separated",
+							"next": "separate",
+							"set": {
+								"groups_separated": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"liaise": {
+					"text": "An organiser says they will leave in an hour if the manager agrees to talk.",
+					"choices": [
+						{
+							"text": "Pass that to police and the terminal",
+							"next": "passed_on",
+							"set": {
+								"message_passed": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"redirect": {
+					"text": "Trucks are being redirected around the block.",
+					"choices": []
+				},
+				"separate": {
+					"text": "Police are standing between the groups.",
+					"choices": []
+				},
+				"passed_on": {
+					"text": "The terminal manager is considering the meeting.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "counter_protest_march",
+			"kind": "protest",
+			"title": "March meets counter-protest",
+			"weight": 0.7,
+			"services": [
+				"police",
+				"ambulance"
+			],
+			"required_units": 4,
+			"base_resolve_minutes": 30,
+			"deterioration_rate": 1.8,
+			"dialogue": {
+				"start": {
+					"text": "Two groups are marching toward each other on the same street, one carrying a far-right banner.",
+					"choices": [
+						{
+							"text": "Ask how many are in each group",
+							"next": "numbers"
+						},
+						{
+							"text": "Send police in force",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask if there is violence yet",
+							"next": "violence"
+						}
+					]
+				},
+				"violence": {
+					"text": "A few shoves at the front, no injuries yet.",
+					"choices": [
+						{
+							"text": "Ask police to separate the routes",
+							"next": "separate",
+							"set": {
+								"routes_separated": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"numbers": {
+					"text": "About three hundred on one side, a hundred and fifty on the other.",
+					"choices": [
+						{
+							"text": "Relay the numbers to units",
+							"next": "relayed",
+							"set": {
+								"numbers_relayed": true
+							}
+						},
+						{
+							"text": "Ask about injuries",
+							"next": "injuries"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Police are rolling with riot gear, an ambulance is staging nearby.",
+					"choices": [
+						{
+							"text": "Ask about the route",
+							"next": "route"
+						},
+						{
+							"text": "Ask about injuries",
+							"next": "injuries"
+						}
+					]
+				},
+				"route": {
+					"text": "They will meet at the bridge if no one stops them.",
+					"choices": [
+						{
+							"text": "Ask police to block the bridge",
+							"next": "bridge",
+							"set": {
+								"bridge_blocked": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"injuries": {
+					"text": "One man has a bloody nose from a thrown can.",
+					"choices": [
+						{
+							"text": "Send an ambulance",
+							"next": "ambulance",
+							"set": {
+								"ambulance_requested": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"relayed": {
+					"text": "Units acknowledge the numbers.",
+					"choices": []
+				},
+				"bridge": {
+					"text": "The bridge is being blocked and the two marches turned.",
+					"choices": []
+				},
+				"separate": {
+					"text": "Police are redirecting one march down a side street.",
+					"choices": []
+				},
+				"ambulance": {
+					"text": "An ambulance is heading to the injured man.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "farmers_blockade",
+			"kind": "protest",
+			"title": "Tractor convoy blocks the ramp",
+			"weight": 0.8,
+			"services": [
+				"police"
+			],
+			"required_units": 3,
+			"base_resolve_minutes": 25,
+			"deterioration_rate": 0.6,
+			"dialogue": {
+				"start": {
+					"text": "A convoy of tractors has blocked the motorway ramp and the farmers are handing out flyers.",
+					"choices": [
+						{
+							"text": "Ask how many tractors",
+							"next": "tractors"
+						},
+						{
+							"text": "Send police",
+							"next": "dispatch",
+							"set": {
+								"police_dispatched": true
+							}
+						},
+						{
+							"text": "Ask if the road is fully blocked",
+							"next": "blocked"
+						}
+					]
+				},
+				"blocked": {
+					"text": "The ramp is blocked, but the motorway itself is moving.",
+					"choices": [
+						{
+							"text": "Ask police to keep the motorway clear",
+							"next": "keep_clear",
+							"set": {
+								"motorway_priority": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"tractors": {
+					"text": "About forty tractors, some with trailers.",
+					"choices": [
+						{
+							"text": "Ask what they want",
+							"next": "demands"
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"demands": {
+					"text": "They want the fuel tax dropped and say they will stay until evening.",
+					"choices": [
+						{
+							"text": "Ask police to talk to the leaders",
+							"next": "talk",
+							"set": {
+								"leaders_contacted": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Patrol units are arriving, the honking is loud.",
+					"choices": [
+						{
+							"text": "Ask if anyone is aggressive",
+							"next": "aggressive"
+						},
+						{
+							"text": "Ask about the traffic backup",
+							"next": "traffic"
+						}
+					]
+				},
+				"traffic": {
+					"text": "The backup reaches two exits.",
+					"choices": [
+						{
+							"text": "Ask for traffic management",
+							"next": "traffic_management",
+							"set": {
+								"traffic_rerouted": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"aggressive": {
+					"text": "A driver got out and is arguing with a farmer.",
+					"choices": [
+						{
+							"text": "Ask police to calm it",
+							"next": "calm",
+							"set": {
+								"separation_requested": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"talk": {
+					"text": "Police are speaking with the convoy leaders.",
+					"choices": []
+				},
+				"keep_clear": {
+					"text": "Police are keeping the motorway lanes open.",
+					"choices": []
+				},
+				"traffic_management": {
+					"text": "Traffic officers are managing the backup.",
+					"choices": []
+				},
+				"calm": {
+					"text": "The driver is back in his car.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "university_occupation",
+			"kind": "protest",
+			"title": "Students occupy the admin building",
+			"weight": 0.6,
+			"services": [
+				"police"
+			],
+			"required_units": 3,
+			"base_resolve_minutes": 30,
+			"deterioration_rate": 1.0,
+			"dialogue": {
+				"start": {
+					"text": "Students have occupied the university administration building and are refusing entry to staff.",
+					"choices": [
+						{
+							"text": "Ask if it is peaceful",
+							"next": "peaceful"
+						},
+						{
+							"text": "Send police",
+							"next": "dispatch",
+							"set": {
+								"police_dispatched": true
+							}
+						},
+						{
+							"text": "Ask if anyone is trapped inside",
+							"next": "trapped"
+						}
+					]
+				},
+				"trapped": {
+					"text": "A receptionist and two security guards are inside, not held but locked out of their office.",
+					"choices": [
+						{
+							"text": "Ask the students to let them leave",
+							"next": "leave_request",
+							"set": {
+								"staff_exit_requested": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"peaceful": {
+					"text": "Yes, they are chanting and hanging banners, no damage so far.",
+					"choices": [
+						{
+							"text": "Ask if the university has a negotiator",
+							"next": "negotiator",
+							"set": {
+								"university_contacted": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Police are at the entrance, talking to a student spokesperson.",
+					"choices": [
+						{
+							"text": "Ask about the demands",
+							"next": "demands"
+						},
+						{
+							"text": "Ask if anyone is hurt",
+							"next": "hurt"
+						}
+					]
+				},
+				"demands": {
+					"text": "They want divestment from fossil fuels and a tuition freeze.",
+					"choices": [
+						{
+							"text": "Pass the demands to the university",
+							"next": "passed_on",
+							"set": {
+								"message_passed": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"hurt": {
+					"text": "One student fell off a table, no serious injury.",
+					"choices": [
+						{
+							"text": "Send an ambulance",
+							"next": "ambulance",
+							"set": {
+								"ambulance_requested": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"negotiator": {
+					"text": "The university has a mediator on the phone with the students.",
+					"choices": [
+						{
+							"text": "Offer to mediate a meeting",
+							"next": "negotiated",
+							"set": {
+								"mediation_offered": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"negotiated": {
+					"text": "The university agrees to a meeting tomorrow and students are clearing the hall.",
+					"choices": []
+				},
+				"leave_request": {
+					"text": "The receptionist is allowed to leave to applause.",
+					"choices": []
+				},
+				"passed_on": {
+					"text": "The university rector is responding.",
+					"choices": []
+				},
+				"ambulance": {
+					"text": "An ambulance is checking the student.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "tenant_rent_strike",
+			"kind": "protest",
+			"title": "Tenants rally at the property office",
+			"weight": 1.0,
+			"services": [
+				"police"
+			],
+			"required_units": 2,
+			"base_resolve_minutes": 20,
+			"deterioration_rate": 0.5,
+			"dialogue": {
+				"start": {
+					"text": "Tenants are gathered outside the property office with banners and say they will not leave until the landlord arrives.",
+					"choices": [
+						{
+							"text": "Ask if it is peaceful",
+							"next": "peaceful"
+						},
+						{
+							"text": "Send police",
+							"next": "dispatch",
+							"set": {
+								"police_dispatched": true
+							}
+						},
+						{
+							"text": "Ask how many tenants",
+							"next": "numbers"
+						}
+					]
+				},
+				"numbers": {
+					"text": "About forty people, including children.",
+					"choices": [
+						{
+							"text": "Ask them to keep children back from the road",
+							"next": "children",
+							"set": {
+								"children_advised": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"peaceful": {
+					"text": "They are chanting and drumming on bins.",
+					"choices": [
+						{
+							"text": "Ask about the landlord's arrival",
+							"next": "landlord",
+							"set": {
+								"landlord_contacted": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Police are arriving and the office manager is nervous.",
+					"choices": [
+						{
+							"text": "Ask if the door is blocked",
+							"next": "door"
+						},
+						{
+							"text": "Ask about a speaker for the group",
+							"next": "speaker"
+						}
+					]
+				},
+				"door": {
+					"text": "Yes, the entrance is blocked.",
+					"choices": [
+						{
+							"text": "Ask the group to leave a path",
+							"next": "path",
+							"set": {
+								"path_requested": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"speaker": {
+					"text": "A tenant leader is speaking through a megaphone.",
+					"choices": [
+						{
+							"text": "Suggest police talk to her",
+							"next": "talk",
+							"set": {
+								"leader_contacted": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"landlord": {
+					"text": "The landlord is not answering calls.",
+					"choices": []
+				},
+				"children": {
+					"text": "Children are moving to the pavement.",
+					"choices": []
+				},
+				"path": {
+					"text": "The group clears a narrow path.",
+					"choices": []
+				},
+				"talk": {
+					"text": "Police are speaking with the tenant leader.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "picket_clash_depot",
+			"kind": "protest",
+			"title": "Picket line clash at the depot",
+			"weight": 0.8,
+			"services": [
+				"police",
+				"ambulance"
+			],
+			"required_units": 3,
+			"base_resolve_minutes": 25,
+			"deterioration_rate": 1.6,
+			"dialogue": {
+				"start": {
+					"text": "A picket line at a depot is clashing with strike-breakers and a truck is trying to force through.",
+					"choices": [
+						{
+							"text": "Ask if anyone is hurt",
+							"next": "hurt"
+						},
+						{
+							"text": "Send police and an ambulance",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask how many are on the picket",
+							"next": "picket"
+						}
+					]
+				},
+				"picket": {
+					"text": "About sixty pickets and a dozen security men.",
+					"choices": [
+						{
+							"text": "Ask police to separate them",
+							"next": "separate",
+							"set": {
+								"groups_separated": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"hurt": {
+					"text": "A picket got pushed into a fence and is holding his ribs.",
+					"choices": [
+						{
+							"text": "Send an ambulance",
+							"next": "ambulance",
+							"set": {
+								"ambulance_requested": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Police and an ambulance are rolling.",
+					"choices": [
+						{
+							"text": "Ask about the truck",
+							"next": "truck"
+						},
+						{
+							"text": "Ask about injuries",
+							"next": "hurt"
+						}
+					]
+				},
+				"truck": {
+					"text": "The truck is edging forward into the crowd.",
+					"choices": [
+						{
+							"text": "Ask the driver to stop",
+							"next": "stop_truck",
+							"set": {
+								"truck_stopped": true
+							}
+						},
+						{
+							"text": "Ask police to block the truck",
+							"next": "block"
+						}
+					]
+				},
+				"block": {
+					"text": "Police are standing in front of the truck.",
+					"choices": []
+				},
+				"separate": {
+					"text": "Police are forming a line between the groups.",
+					"choices": []
+				},
+				"ambulance": {
+					"text": "An ambulance is arriving for the injured picket.",
+					"choices": []
+				},
+				"stop_truck": {
+					"text": "The driver stops and puts it in park.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "eviction_standoff",
+			"kind": "protest",
+			"title": "Eviction standoff on the stairs",
+			"weight": 0.6,
+			"services": [
+				"police",
+				"ambulance"
+			],
+			"required_units": 4,
+			"base_resolve_minutes": 30,
+			"deterioration_rate": 1.4,
+			"dialogue": {
+				"start": {
+					"text": "Bailiffs are at a flat for an eviction and neighbours have linked arms on the stairs.",
+					"choices": [
+						{
+							"text": "Ask if anyone is in the flat",
+							"next": "flat"
+						},
+						{
+							"text": "Send police",
+							"next": "dispatch",
+							"set": {
+								"police_dispatched": true
+							}
+						},
+						{
+							"text": "Ask if it is turning violent",
+							"next": "violent"
+						}
+					]
+				},
+				"violent": {
+					"text": "Shouting and pushing on the stairs, no blows yet.",
+					"choices": [
+						{
+							"text": "Ask police to keep the sides apart",
+							"next": "separate",
+							"set": {
+								"groups_separated": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"flat": {
+					"text": "A mother and two children are inside, neighbours say they have nowhere to go.",
+					"choices": [
+						{
+							"text": "Ask the bailiffs to pause",
+							"next": "pause",
+							"set": {
+								"pause_requested": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Police are arriving. The bailiffs have a court order.",
+					"choices": [
+						{
+							"text": "Ask about the children",
+							"next": "flat"
+						},
+						{
+							"text": "Ask about a medical risk",
+							"next": "medical"
+						}
+					]
+				},
+				"medical": {
+					"text": "One neighbour is diabetic and pale, squeezed on the stairs.",
+					"choices": [
+						{
+							"text": "Send an ambulance",
+							"next": "ambulance",
+							"set": {
+								"ambulance_requested": true
+							}
+						},
+						{
+							"text": "Ask them to sit down",
+							"next": "sit",
+							"set": {
+								"seated_advised": true
+							}
+						}
+					]
+				},
+				"pause": {
+					"text": "The bailiffs agree to wait ten minutes for a lawyer.",
+					"choices": []
+				},
+				"separate": {
+					"text": "Police are between the neighbours and the bailiffs.",
+					"choices": []
+				},
+				"ambulance": {
+					"text": "An ambulance is pulling up outside.",
+					"choices": []
+				},
+				"sit": {
+					"text": "The neighbour sits on the steps.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "suspicious_package_office",
+			"kind": "major",
+			"title": "Suspicious package at a law office",
+			"weight": 0.6,
+			"services": [
+				"police",
+				"fire"
+			],
+			"required_units": 4,
+			"base_resolve_minutes": 35,
+			"deterioration_rate": 1.2,
+			"dialogue": {
+				"start": {
+					"text": "A receptionist reports a package with wires sticking out, delivered to a law office.",
+					"choices": [
+						{
+							"text": "Ask if anyone touched it",
+							"next": "touched"
+						},
+						{
+							"text": "Send police and fire",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask where it is",
+							"next": "where"
+						}
+					]
+				},
+				"where": {
+					"text": "On the front desk by the lobby.",
+					"choices": [
+						{
+							"text": "Ask everyone to leave the lobby",
+							"next": "evacuate",
+							"set": {
+								"evacuation_advised": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"touched": {
+					"text": "The courier handled it, the receptionist signed for it.",
+					"choices": [
+						{
+							"text": "Tell her to wash her hands and leave",
+							"next": "wash",
+							"set": {
+								"caller_advised": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Police and fire are rolling with a bomb squad on standby.",
+					"choices": [
+						{
+							"text": "Ask about the parcel's origin",
+							"next": "origin"
+						},
+						{
+							"text": "Ask if the building is evacuated",
+							"next": "building"
+						}
+					]
+				},
+				"origin": {
+					"text": "It came by courier, no return address.",
+					"choices": [
+						{
+							"text": "Relay that to the officers",
+							"next": "relayed",
+							"set": {
+								"origin_known": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"building": {
+					"text": "About sixty staff are still in the offices upstairs.",
+					"choices": [
+						{
+							"text": "Ask for a full evacuation",
+							"next": "evacuate"
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"wash": {
+					"text": "She is outside on the street with the others.",
+					"choices": []
+				},
+				"evacuate": {
+					"text": "Staff are gathering across the street.",
+					"choices": [
+						{
+							"text": "Ask for a headcount",
+							"next": "headcount",
+							"set": {
+								"headcount_started": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"relayed": {
+					"text": "Officers acknowledge the courier detail.",
+					"choices": []
+				},
+				"headcount": {
+					"text": "All sixty are accounted for.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "plane_field_landing",
+			"kind": "major",
+			"title": "Small plane down in a field",
+			"weight": 0.3,
+			"services": [
+				"fire",
+				"ambulance",
+				"police"
+			],
+			"required_units": 6,
+			"base_resolve_minutes": 50,
+			"deterioration_rate": 2.6,
+			"dialogue": {
+				"start": {
+					"text": "A small plane has come down in a field near the town, and the pilot is not answering.",
+					"choices": [
+						{
+							"text": "Ask if there is smoke or fire",
+							"next": "smoke"
+						},
+						{
+							"text": "Dispatch fire, police and ambulances",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask if anyone on the ground is hurt",
+							"next": "ground"
+						}
+					]
+				},
+				"ground": {
+					"text": "A farmer says the plane clipped a fence and is lying in the field.",
+					"choices": [
+						{
+							"text": "Ask the farmer to stay back",
+							"next": "back",
+							"set": {
+								"caller_coached": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"smoke": {
+					"text": "There is smoke from the engine, no flames yet.",
+					"choices": [
+						{
+							"text": "Warn the crew about fuel",
+							"next": "fuel",
+							"set": {
+								"fuel_risk_known": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Units are rolling, the airport tower is being contacted.",
+					"choices": [
+						{
+							"text": "Ask about passengers",
+							"next": "passengers"
+						},
+						{
+							"text": "Ask about the fuel smell",
+							"next": "fuel"
+						}
+					]
+				},
+				"passengers": {
+					"text": "The pilot is slumped inside, maybe alone.",
+					"choices": [
+						{
+							"text": "Tell the farmer to keep away",
+							"next": "back"
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"fuel": {
+					"text": "Smell of aviation fuel is strong.",
+					"choices": [
+						{
+							"text": "Ask people to move upwind",
+							"next": "wind",
+							"set": {
+								"evacuation_advised": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"back": {
+					"text": "The farmer is waiting by the gate.",
+					"choices": []
+				},
+				"wind": {
+					"text": "People are moving upwind of the wreck.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "ferry_taking_water",
+			"kind": "major",
+			"title": "Ferry taking water near the harbour",
+			"weight": 0.3,
+			"services": [
+				"fire",
+				"ambulance",
+				"police"
+			],
+			"required_units": 6,
+			"base_resolve_minutes": 45,
+			"deterioration_rate": 2.8,
+			"dialogue": {
+				"start": {
+					"text": "The harbour master reports a passenger ferry taking water near the breakwater with sixty people aboard.",
+					"choices": [
+						{
+							"text": "Ask if the ferry is listing",
+							"next": "listing"
+						},
+						{
+							"text": "Send fire rescue and ambulances",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask if a lifeboat is launched",
+							"next": "lifeboat"
+						}
+					]
+				},
+				"lifeboat": {
+					"text": "The lifeboat is being launched now.",
+					"choices": [
+						{
+							"text": "Ask how many passengers need evacuation",
+							"next": "passengers"
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"listing": {
+					"text": "It is listing to port and the captain is asking everyone to put on vests.",
+					"choices": [
+						{
+							"text": "Ask if anyone is injured",
+							"next": "injured"
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"passengers": {
+					"text": "Sixty passengers and a dozen crew.",
+					"choices": [
+						{
+							"text": "Ask about children and elderly",
+							"next": "vulnerable",
+							"set": {
+								"vulnerable_flagged": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"injured": {
+					"text": "A crew member has a head injury from the pumps.",
+					"choices": [
+						{
+							"text": "Send an ambulance to the dock",
+							"next": "ambulance",
+							"set": {
+								"ambulance_requested": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Rescue boats, fire crews at the dock and ambulances are rolling.",
+					"choices": [
+						{
+							"text": "Ask about the water level in the engine room",
+							"next": "water_level"
+						},
+						{
+							"text": "Ask about life vests",
+							"next": "passengers"
+						}
+					]
+				},
+				"water_level": {
+					"text": "Knee-deep in the engine room, pumps are failing.",
+					"choices": [
+						{
+							"text": "Relay it to the captain",
+							"next": "relayed",
+							"set": {
+								"captain_advised": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"vulnerable": {
+					"text": "There are ten children and several elderly passengers.",
+					"choices": [
+						{
+							"text": "Relay it to rescue boats",
+							"next": "relayed"
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"relayed": {
+					"text": "Rescue boats have the details.",
+					"choices": []
+				},
+				"ambulance": {
+					"text": "An ambulance is at the ferry terminal.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "highrise_fire_trapped",
+			"kind": "major",
+			"title": "High-rise fire with people trapped",
+			"weight": 0.5,
+			"services": [
+				"fire",
+				"ambulance",
+				"police"
+			],
+			"required_units": 7,
+			"base_resolve_minutes": 45,
+			"deterioration_rate": 3.2,
+			"dialogue": {
+				"start": {
+					"text": "Fire on the ninth floor of a tower block, people shouting from windows above.",
+					"choices": [
+						{
+							"text": "Ask how many people are trapped",
+							"next": "trapped"
+						},
+						{
+							"text": "Dispatch fire, ambulances and police",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask if the alarm is sounding",
+							"next": "alarm"
+						}
+					]
+				},
+				"alarm": {
+					"text": "The alarm is sounding and people are running down the stairs.",
+					"choices": [
+						{
+							"text": "Ask them to keep the stairs clear",
+							"next": "stairs",
+							"set": {
+								"stairs_advised": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"trapped": {
+					"text": "At least a dozen on the balconies above the fire.",
+					"choices": [
+						{
+							"text": "Tell them to close their doors and stay low",
+							"next": "low",
+							"set": {
+								"evacuation_advice": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Four engines, two ladders, ambulances and police are rolling.",
+					"choices": [
+						{
+							"text": "Ask about the lift",
+							"next": "lift"
+						},
+						{
+							"text": "Ask about smoke in the stairwell",
+							"next": "smoke"
+						}
+					]
+				},
+				"lift": {
+					"text": "The lift is out of service and the stairwell is smoky above floor seven.",
+					"choices": [
+						{
+							"text": "Warn the residents to stay on balconies if trapped",
+							"next": "low"
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"smoke": {
+					"text": "Smoke is filling the stairwell, people are coughing.",
+					"choices": [
+						{
+							"text": "Ask them to crawl low and cover mouths",
+							"next": "low"
+						},
+						{
+							"text": "Ask for the ladder focus",
+							"next": "ladder"
+						}
+					]
+				},
+				"ladder": {
+					"text": "The ladders are being set up on the east side.",
+					"choices": []
+				},
+				"low": {
+					"text": "People are staying low behind closed doors, some on balconies.",
+					"choices": [
+						{
+							"text": "Ask if anyone is injured",
+							"next": "injured"
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"injured": {
+					"text": "An elderly woman is struggling to breathe.",
+					"choices": [
+						{
+							"text": "Request priority for her",
+							"next": "priority",
+							"set": {
+								"medical_priority": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"stairs": {
+					"text": "The stairs are kept clear for the crews.",
+					"choices": []
+				},
+				"priority": {
+					"text": "Fire is sending a medic team up the east stairs.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "chlorine_leak_pool",
+			"kind": "major",
+			"title": "Chlorine leak at the swimming pool",
+			"weight": 0.4,
+			"services": [
+				"fire",
+				"ambulance",
+				"police"
+			],
+			"required_units": 6,
+			"base_resolve_minutes": 40,
+			"deterioration_rate": 3.0,
+			"dialogue": {
+				"start": {
+					"text": "An indoor pool reports a strong chlorine smell and swimmers collapsing, coughing and vomiting.",
+					"choices": [
+						{
+							"text": "Ask how many are affected",
+							"next": "affected"
+						},
+						{
+							"text": "Dispatch fire, ambulances and police",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask if the source is known",
+							"next": "source"
+						}
+					]
+				},
+				"source": {
+					"text": "The duty manager thinks a chemical drum in the plant room is leaking.",
+					"choices": [
+						{
+							"text": "Warn the crew about the plant room",
+							"next": "plant",
+							"set": {
+								"hazard_known": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"affected": {
+					"text": "About twenty people are coughing, several children.",
+					"choices": [
+						{
+							"text": "Ask everyone to leave the building",
+							"next": "evacuate",
+							"set": {
+								"evacuation_advised": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Fire with hazmat, four ambulances and police are rolling.",
+					"choices": [
+						{
+							"text": "Ask about the worst casualties",
+							"next": "casualties"
+						},
+						{
+							"text": "Ask about the plant room",
+							"next": "plant"
+						}
+					]
+				},
+				"casualties": {
+					"text": "A child is unconscious and two adults are struggling to breathe.",
+					"choices": [
+						{
+							"text": "Request more ambulances",
+							"next": "more",
+							"set": {
+								"more_ambulances": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"plant": {
+					"text": "The plant room door is warm and the smell is strongest there.",
+					"choices": [
+						{
+							"text": "Keep everyone away from the door",
+							"next": "away",
+							"set": {
+								"no_reentry_advised": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"evacuate": {
+					"text": "People are streaming out into the car park in swimwear.",
+					"choices": [
+						{
+							"text": "Ask for a headcount by the staff",
+							"next": "headcount",
+							"set": {
+								"headcount_started": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"more": {
+					"text": "Two more ambulance crews are requested.",
+					"choices": []
+				},
+				"away": {
+					"text": "The pool lobby is cleared.",
+					"choices": []
+				},
+				"headcount": {
+					"text": "Staff are counting swimmers by the car park.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "construction_collapse",
+			"kind": "major",
+			"title": "Floor collapse at a construction site",
+			"weight": 0.5,
+			"services": [
+				"fire",
+				"ambulance",
+				"police"
+			],
+			"required_units": 6,
+			"base_resolve_minutes": 40,
+			"deterioration_rate": 2.8,
+			"dialogue": {
+				"start": {
+					"text": "A concrete floor has partly collapsed at a construction site and workers are shouting for help.",
+					"choices": [
+						{
+							"text": "Ask how many are trapped",
+							"next": "trapped"
+						},
+						{
+							"text": "Dispatch fire, ambulances and police",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask if the structure is still moving",
+							"next": "moving"
+						}
+					]
+				},
+				"moving": {
+					"text": "Dust is still falling and the crane is swaying.",
+					"choices": [
+						{
+							"text": "Keep everyone clear",
+							"next": "clear",
+							"set": {
+								"perimeter_advised": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"trapped": {
+					"text": "Three men under slabs, one is calling out.",
+					"choices": [
+						{
+							"text": "Ask for a headcount of workers",
+							"next": "workers",
+							"set": {
+								"headcount_started": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Rescue crews, ambulances and police are rolling.",
+					"choices": [
+						{
+							"text": "Ask about the crane",
+							"next": "crane"
+						},
+						{
+							"text": "Ask about the injured",
+							"next": "injured"
+						}
+					]
+				},
+				"crane": {
+					"text": "The crane operator got out, the crane is stable for now.",
+					"choices": [
+						{
+							"text": "Relay it to the crews",
+							"next": "relayed",
+							"set": {
+								"crane_status_known": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"injured": {
+					"text": "One man has a crush injury to the leg, another is conscious but pinned.",
+					"choices": [
+						{
+							"text": "Ask the medics to prepare triage",
+							"next": "triage",
+							"set": {
+								"triage_requested": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"workers": {
+					"text": "About twenty on site, the foreman can name the three missing.",
+					"choices": []
+				},
+				"clear": {
+					"text": "Workers are pulling back from the structure.",
+					"choices": []
+				},
+				"relayed": {
+					"text": "Crews acknowledge the crane is stable.",
+					"choices": []
+				},
+				"triage": {
+					"text": "Medics are setting up a triage point at the gate.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "coach_crash_motorway",
+			"kind": "major",
+			"title": "Coach crash on the motorway",
+			"weight": 0.4,
+			"services": [
+				"police",
+				"fire",
+				"ambulance"
+			],
+			"required_units": 8,
+			"base_resolve_minutes": 55,
+			"deterioration_rate": 3.0,
+			"dialogue": {
+				"start": {
+					"text": "A coach carrying a football team has crashed on the motorway and is lying across two lanes.",
+					"choices": [
+						{
+							"text": "Ask how many passengers",
+							"next": "passengers"
+						},
+						{
+							"text": "Dispatch police, fire and many ambulances",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask if the coach is on fire",
+							"next": "on_fire"
+						}
+					]
+				},
+				"on_fire": {
+					"text": "There is smoke from the engine, no flames yet.",
+					"choices": [
+						{
+							"text": "Warn about fuel and smoke",
+							"next": "smoke",
+							"set": {
+								"smoke_risk_known": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"passengers": {
+					"text": "About forty teenagers and a driver, some are climbing out.",
+					"choices": [
+						{
+							"text": "Ask them to move behind the barrier",
+							"next": "barrier",
+							"set": {
+								"moved_away": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Units rolling from several stations, motorway police are closing lanes.",
+					"choices": [
+						{
+							"text": "Ask about injuries",
+							"next": "injuries"
+						},
+						{
+							"text": "Ask about traffic",
+							"next": "traffic"
+						}
+					]
+				},
+				"injuries": {
+					"text": "Several are cut and bruised, one is trapped in the front seats.",
+					"choices": [
+						{
+							"text": "Request heavy rescue",
+							"next": "heavy",
+							"set": {
+								"heavy_rescue_requested": true
+							}
+						},
+						{
+							"text": "Ask about the trapped person",
+							"next": "trapped"
+						}
+					]
+				},
+				"trapped": {
+					"text": "The driver is pinned by the wheel and a coach seat.",
+					"choices": [
+						{
+							"text": "Keep him conscious and talking",
+							"next": "talk",
+							"set": {
+								"caller_coached": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"traffic": {
+					"text": "Traffic is stopped for a kilometer.",
+					"choices": []
+				},
+				"barrier": {
+					"text": "The teenagers are behind the barrier, some crying.",
+					"choices": [
+						{
+							"text": "Ask teachers to keep them together",
+							"next": "together",
+							"set": {
+								"group_kept": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"smoke": {
+					"text": "Everyone is being moved upwind.",
+					"choices": []
+				},
+				"heavy": {
+					"text": "Heavy rescue is on the way.",
+					"choices": []
+				},
+				"talk": {
+					"text": "The driver is responding slowly.",
+					"choices": []
+				},
+				"together": {
+					"text": "The group is together on the verge.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "apartment_standoff",
+			"kind": "major",
+			"title": "Shots fired in an apartment block",
+			"weight": 0.4,
+			"services": [
+				"police",
+				"ambulance"
+			],
+			"required_units": 5,
+			"base_resolve_minutes": 40,
+			"deterioration_rate": 2.2,
+			"dialogue": {
+				"start": {
+					"text": "A neighbour reports a man firing shots into the ceiling of the flat below, and a woman is screaming.",
+					"choices": [
+						{
+							"text": "Ask if anyone is hit",
+							"next": "hit"
+						},
+						{
+							"text": "Send armed police and an ambulance",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask if the man is alone",
+							"next": "alone"
+						}
+					]
+				},
+				"alone": {
+					"text": "A woman and a child may be inside.",
+					"choices": [
+						{
+							"text": "Ask for descriptions",
+							"next": "descriptions",
+							"set": {
+								"occupants_known": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"hit": {
+					"text": "The neighbour does not know, the woman is shouting and then goes quiet.",
+					"choices": [
+						{
+							"text": "Warn the officers about a possible hostage",
+							"next": "hostage",
+							"set": {
+								"hostage_risk": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Armed units and an ambulance are staging, negotiators are being called.",
+					"choices": [
+						{
+							"text": "Ask about the shots",
+							"next": "shots"
+						},
+						{
+							"text": "Ask about the flat number",
+							"next": "flat"
+						}
+					]
+				},
+				"shots": {
+					"text": "Two shots so far, into the ceiling.",
+					"choices": [
+						{
+							"text": "Ask when the last shot was",
+							"next": "last_shot",
+							"set": {
+								"timeline_known": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"flat": {
+					"text": "Flat 4C, third floor, the window is open.",
+					"choices": [
+						{
+							"text": "Relay the address",
+							"next": "relayed",
+							"set": {
+								"address_confirmed": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"descriptions": {
+					"text": "The man is in his forties with a shotgun, the woman younger.",
+					"choices": []
+				},
+				"hostage": {
+					"text": "The negotiator is being briefed on the way.",
+					"choices": []
+				},
+				"last_shot": {
+					"text": "About ten minutes ago.",
+					"choices": []
+				},
+				"relayed": {
+					"text": "Units have the address and are taking position.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "chemical_leak_treatment",
+			"kind": "major",
+			"title": "Chlorine leak at the water plant",
+			"weight": 0.4,
+			"services": [
+				"fire",
+				"ambulance",
+				"police"
+			],
+			"required_units": 6,
+			"base_resolve_minutes": 45,
+			"deterioration_rate": 2.6,
+			"dialogue": {
+				"start": {
+					"text": "A chlorine alarm at the water treatment plant and two workers have been carried out coughing.",
+					"choices": [
+						{
+							"text": "Ask how many workers are affected",
+							"next": "affected"
+						},
+						{
+							"text": "Dispatch fire, ambulances and police",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask if the leak is contained",
+							"next": "contained"
+						}
+					]
+				},
+				"contained": {
+					"text": "The plant manager says a valve is stuck and the gas is still venting.",
+					"choices": [
+						{
+							"text": "Ask them to cut the feed from outside",
+							"next": "feed",
+							"set": {
+								"feed_cut_requested": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"affected": {
+					"text": "Two carried out, four more still inside.",
+					"choices": [
+						{
+							"text": "Ask for a headcount by the gate",
+							"next": "headcount",
+							"set": {
+								"headcount_started": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Hazmat fire crews, ambulances and police are rolling.",
+					"choices": [
+						{
+							"text": "Ask about the plume direction",
+							"next": "plume"
+						},
+						{
+							"text": "Ask about the workers inside",
+							"next": "inside"
+						}
+					]
+				},
+				"plume": {
+					"text": "The wind is carrying it toward the river path.",
+					"choices": [
+						{
+							"text": "Warn the path to be cleared",
+							"next": "path",
+							"set": {
+								"area_cleared": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"inside": {
+					"text": "The four are sheltering in the control room with the door sealed.",
+					"choices": [
+						{
+							"text": "Tell them to stay sealed and wait",
+							"next": "sealed",
+							"set": {
+								"caller_coached": true
+							}
+						},
+						{
+							"text": "Ask fire to reach them",
+							"next": "reach",
+							"set": {
+								"rescue_requested": true
+							}
+						}
+					]
+				},
+				"feed": {
+					"text": "The feed valve is closing outside the plant, the venting slows.",
+					"choices": []
+				},
+				"headcount": {
+					"text": "Three at the gate, four inside, two injured.",
+					"choices": []
+				},
+				"path": {
+					"text": "Police are clearing the river path.",
+					"choices": []
+				},
+				"sealed": {
+					"text": "The control room has phone contact with the crew.",
+					"choices": []
+				},
+				"reach": {
+					"text": "Fire is suiting up to reach the control room.",
+					"choices": []
+				}
+			}
+		},
+		{
+			"id": "metro_tunnel_smoke",
+			"kind": "major",
+			"title": "Smoke in the metro tunnel",
+			"weight": 0.5,
+			"services": [
+				"fire",
+				"ambulance",
+				"police"
+			],
+			"required_units": 6,
+			"base_resolve_minutes": 40,
+			"deterioration_rate": 2.4,
+			"dialogue": {
+				"start": {
+					"text": "Smoke in the metro tunnel and a train is stopped between stations with passengers panicking.",
+					"choices": [
+						{
+							"text": "Ask how many passengers",
+							"next": "passengers"
+						},
+						{
+							"text": "Dispatch fire, ambulances and police",
+							"next": "dispatch",
+							"set": {
+								"units_dispatched": true
+							}
+						},
+						{
+							"text": "Ask if the train has power",
+							"next": "power"
+						}
+					]
+				},
+				"power": {
+					"text": "The train has stopped and the lights are flickering.",
+					"choices": [
+						{
+							"text": "Ask them to keep passengers calm",
+							"next": "calm",
+							"set": {
+								"caller_coached": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"passengers": {
+					"text": "Maybe two hundred on board, one woman is having an asthma attack.",
+					"choices": [
+						{
+							"text": "Ask for the asthma case to be moved to the doors",
+							"next": "asthma",
+							"set": {
+								"medical_priority": true
+							}
+						},
+						{
+							"text": "Send units",
+							"next": "dispatch"
+						}
+					]
+				},
+				"dispatch": {
+					"text": "Fire, police and ambulances are at the nearest stations, tunnelling in.",
+					"choices": [
+						{
+							"text": "Ask which station is closest",
+							"next": "station",
+							"set": {
+								"station_known": true
+							}
+						},
+						{
+							"text": "Ask about the smoke source",
+							"next": "source"
+						}
+					]
+				},
+				"source": {
+					"text": "Smoke is coming from the tunnel floor, maybe a cable fire.",
+					"choices": [
+						{
+							"text": "Warn fire about a cable fire",
+							"next": "cable",
+							"set": {
+								"hazard_known": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"asthma": {
+					"text": "The woman has her inhaler but is struggling.",
+					"choices": [
+						{
+							"text": "Coach the passengers to help her",
+							"next": "coach",
+							"set": {
+								"caller_coached": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"calm": {
+					"text": "The driver is making announcements to keep people seated.",
+					"choices": []
+				},
+				"station": {
+					"text": "The train is 150 meters from Alexander station.",
+					"choices": [
+						{
+							"text": "Relay it to the crews",
+							"next": "relayed",
+							"set": {
+								"location_relayed": true
+							}
+						},
+						{
+							"text": "End call",
+							"next": ""
+						}
+					]
+				},
+				"cable": {
+					"text": "Fire acknowledges, they will bring a thermal camera.",
+					"choices": []
+				},
+				"coach": {
+					"text": "The passengers are helping her sit by the door.",
+					"choices": []
+				},
+				"relayed": {
+					"text": "Crews are entering from Alexander station.",
+					"choices": []
+				}
+			}
 		}
 	]
 }

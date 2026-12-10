@@ -34,10 +34,13 @@ Living backlog. `[x]` done, `[~]` in progress, `[ ]` pending. The lead updates i
 - [x] Start menu for career/sandbox and difficulty selection, gated shift start
 - [x] Spatial index wired into map building culling
 - [x] Career/sandbox mode module wired into simulation setup (starting money, spawn multiplier, shift goals)
-- [~] Spatial index in dispatch/unit queries - renderer integration done
-- [ ] Specialist purchase shop UI, crew management screen and hospital capacity UI
-- [ ] Budgets, recruitment, equipment shop and training screens
-- [ ] Career shift UI details (XP, rank, unlocks) and sandbox settings UI beyond the start menu
+- [x] Spatial index in dispatch/unit queries - renderer integration done
+- [x] Patrol assignment for idle units with auto-dispatch to nearby calls
+- [x] Headquarters screen: recruitment, equipment shop, training and specialist purchases
+- [x] Save-slot menu (save/load/delete) wired to SaveService
+- [~] Career shift UI details (XP, rank, unlocks) - rank/XP exist in the backend, no dedicated screen yet
+- [ ] Sandbox settings UI beyond the start menu
+- [ ] Specialist purchase shop UI per station from the map (HQ covers it)
 - [ ] Individual crew differentiation (per-member fatigue and skills beyond the unit average)
 
 ## Milestone 3 - Content and polish

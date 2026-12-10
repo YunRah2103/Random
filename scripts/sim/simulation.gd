@@ -34,6 +34,11 @@ var stations: Array = []
 var incidents: Dictionary = {}
 var hospitals: Array[Dictionary] = []
 var traffic: TrafficSystem
+var planner: PatrolPlanner
+## unit id -> {route: PackedInt32Array, index: int}
+var patrol_assignments: Dictionary = {}
+var auto_dispatch_enabled := true
+const AUTO_DISPATCH_RADIUS := 350.0
 ## Per-service hiring pools (Recruitment), keyed by service.
 var recruitment_pools: Dictionary = {}
 
@@ -69,6 +74,7 @@ func setup(city_data: CityMapData, difficulty_id: String = "normal", seed_value:
 			career.set_goals(game_modes.shift_descriptor().get("goals", []))
 	network = RoadNetwork.new()
 	network.build_from_city(city)
+	planner = PatrolPlanner.new(network)
 	var catalog := IncidentDefinition.load_catalog(INCIDENT_CATALOG_PATH)
 	generator = IncidentGenerator.new(catalog, rng)
 	_spawn_stations()
@@ -103,6 +109,7 @@ func tick(real_seconds: float) -> void:
 	traffic.update(minutes, clock.hour(), (clock.day() - 1) % 7 >= 5)
 	_tick_hospitals(minutes)
 	_tick_units(minutes)
+	_tick_patrols(minutes)
 	_tick_incidents(minutes)
 	_spawn_countdown -= minutes
 	if _spawn_countdown <= 0.0:
@@ -681,4 +688,104 @@ func _unit_with_open_seat(service: String) -> Unit:
 			continue
 		if best == null or unit.crew_members.size() < best.crew_members.size():
 			best = unit
+	return best
+
+
+## ---------------------------------------------------------------- patrols
+
+## Sends an idle unit on a patrol loop around the city.
+func assign_patrol(unit_id: int, waypoint_count: int = 6) -> Dictionary:
+	var unit: Unit = units.get(unit_id)
+	if unit == null:
+		return {"ok": false, "message": "Unknown unit"}
+	if not unit.is_available() and unit.state != "patrolling":
+		return {"ok": false, "message": "Unit is not available"}
+	var route := planner.plan_route(unit.position, waypoint_count, rng)
+	if route.is_empty():
+		return {"ok": false, "message": "No patrol route available"}
+	patrol_assignments[unit_id] = {"route": route, "index": 0}
+	_advance_patrol_leg(unit)
+	return {"ok": true, "message": "%s is patrolling" % unit.unit_name}
+
+
+func cancel_patrol(unit_id: int) -> bool:
+	if not patrol_assignments.has(unit_id):
+		return false
+	patrol_assignments.erase(unit_id)
+	if units.has(unit_id):
+		var unit: Unit = units[unit_id]
+		if unit.state == "patrolling":
+			unit.state = "idle"
+			unit.assign_path(PackedInt32Array())
+			unit_updated.emit(unit)
+	return true
+
+
+func unit_patrolling(unit_id: int) -> bool:
+	return patrol_assignments.has(unit_id)
+
+
+func _advance_patrol_leg(unit: Unit) -> void:
+	if not patrol_assignments.has(unit.id):
+		return
+	var assignment: Dictionary = patrol_assignments[unit.id]
+	var route: PackedInt32Array = assignment["route"]
+	if route.is_empty():
+		patrol_assignments.erase(unit.id)
+		return
+	var index := int(assignment["index"]) % route.size()
+	var from_node := network.nearest_node(unit.position)
+	var path := network.shortest_path(from_node, route[index])
+	assignment["index"] = (index + 1) % route.size()
+	if path.is_empty():
+		return
+	unit.state = "patrolling"
+	unit.target_incident_id = -1
+	unit.assign_path(path)
+	unit_updated.emit(unit)
+
+
+func _tick_patrols(_minutes: float) -> void:
+	for unit_id in patrol_assignments.keys():
+		if not units.has(unit_id):
+			patrol_assignments.erase(unit_id)
+			continue
+		var unit: Unit = units[unit_id]
+		if unit.state != "patrolling":
+			patrol_assignments.erase(unit_id)
+			continue
+		if _unit_path_complete(unit):
+			_advance_patrol_leg(unit)
+		if not auto_dispatch_enabled or not patrol_assignments.has(unit_id):
+			continue
+		var incident := _nearest_dispatchable_incident(unit)
+		if incident == null:
+			continue
+		unit.state = "idle"
+		var ids: Array[int] = [unit.id]
+		if dispatch_units(incident.id, ids):
+			patrol_assignments.erase(unit_id)
+		else:
+			unit.state = "patrolling"
+
+
+func _nearest_dispatchable_incident(unit: Unit) -> Incident:
+	var best: Incident = null
+	var best_distance := AUTO_DISPATCH_RADIUS
+	for incident in incidents.values():
+		if incident.is_finished():
+			continue
+		if not incident.definition.services.has(unit.service):
+			continue
+		var already_assigned := false
+		for assigned_id in incident.assigned_units:
+			if units.has(assigned_id) and units[assigned_id].service == unit.service:
+				already_assigned = true
+				break
+		if already_assigned:
+			continue
+		var distance := unit.position.distance_to(incident.position)
+		if distance <= best_distance:
+			best_distance = distance
+			best = incident
 	return best

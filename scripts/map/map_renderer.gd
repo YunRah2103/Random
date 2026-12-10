@@ -2,10 +2,14 @@ class_name MapRenderer
 extends Node2D
 ## Draws a CityMapData extract in world space (metres, y down).
 ##
-## Styles and per-feature bounding boxes are precomputed in [method set_city],
-## so [method _draw] only walks the cached arrays, culls against the visible
-## world rectangle and issues canvas commands. Nothing is allocated per frame
-## except the small temporary arrays Godot itself needs for a draw call.
+## [method set_city] bakes the extract into two merged ArrayMeshes (roads and
+## buildings) with [MapMeshBaker], so [method _draw] issues two draw_mesh()
+## commands instead of thousands of canvas commands. The building spatial index
+## is kept for [method building_candidates], and the visible rectangle still
+## culls district labels.
+##
+## The road/building style tables live here for compatibility and are mirrored
+## by MapMeshBaker; a test keeps both copies in sync.
 
 ## Width in metres and colour per road class. The lookup falls back to
 ## "residential" for unknown classes so OSM data can never break rendering.
@@ -56,14 +60,13 @@ var _view_rect := Rect2(-100000.0, -100000.0, 200000.0, 200000.0)
 var _city: CityMapData = null
 var _quality := 1
 
-# Cached draw data rebuilt by set_city().
-var _roads: Array[Dictionary] = []
-var _road_bounds: Array[Rect2] = []
+# Metadata and meshes rebuilt by set_city(). The building bounds/index stay
+# available for building_candidates() even though drawing uses the baked mesh.
 var _building_bounds: Array[Rect2] = []
-var _building_colors: Array[Color] = []
-var _building_valid: Array[bool] = []
 var _building_index: SpatialIndex = null
 var _building_radius: float = 0.0
+var _building_mesh: ArrayMesh = null
+var _road_mesh: ArrayMesh = null
 
 
 ## Replaces the displayed extract and rebuilds the draw cache.
@@ -85,6 +88,7 @@ func set_quality(level: int) -> void:
 	if clamped == _quality:
 		return
 	_quality = clamped
+	_rebake_meshes()
 	_request_redraw()
 
 
@@ -114,56 +118,34 @@ static func is_major_road(road_class: String) -> bool:
 
 
 func _rebuild_cache() -> void:
-	_roads.clear()
-	_road_bounds.clear()
 	_building_bounds.clear()
-	_building_colors.clear()
-	_building_valid.clear()
-	if _city == null:
-		return
-	var buckets: Dictionary = {}
-	for road in _city.roads:
-		var road_class := str(road.get("class", DEFAULT_ROAD_CLASS))
-		var priority := _road_priority(road_class)
-		var bucket: Array = buckets.get(priority, [])
-		bucket.append(road)
-		buckets[priority] = bucket
-	var priorities: Array = buckets.keys()
-	priorities.sort()
-	for priority in priorities:
-		for road in buckets[priority]:
-			_cache_road(road)
-	_building_index = SpatialIndex.new(128.0)
+	_building_index = null
 	_building_radius = 0.0
+	if _city == null:
+		_rebake_meshes()
+		return
+	_building_index = SpatialIndex.new(128.0)
 	for index in range(_city.buildings.size()):
 		var polygon: PackedVector2Array = _city.buildings[index]
 		var polygon_bounds := _polygon_bounds(polygon)
 		_building_bounds.append(polygon_bounds.grow(1.0))
-		_building_colors.append(BUILDING_PALETTE[index % BUILDING_PALETTE.size()])
 		# Self-intersecting or degenerate outlines make the canvas triangulation fail.
 		var valid := polygon.size() >= 3 and not Geometry2D.triangulate_polygon(polygon).is_empty()
-		_building_valid.append(valid)
 		if valid:
 			_building_index.insert(index, polygon_bounds.get_center())
 			_building_radius = maxf(_building_radius, polygon_bounds.size.length() * 0.5)
+	_rebake_meshes()
 
 
-func _cache_road(road: Dictionary) -> void:
-	var road_class := str(road.get("class", DEFAULT_ROAD_CLASS))
-	var style: Dictionary = road_style(road_class)
-	var points: PackedVector2Array = road["points"]
-	_roads.append({
-		"points": points,
-		"color": style["color"],
-		"width": float(style["width"]),
-		"major": is_major_road(road_class),
-	})
-	_road_bounds.append(_polyline_bounds(points).grow(1.0))
-
-
-static func _road_priority(road_class: String) -> int:
-	var index := ROAD_DRAW_ORDER.find(road_class)
-	return index if index >= 0 else 0
+## Re-bakes both layers for the current quality. Called on set_city() and when
+## the quality changes (a rare, user-driven event), never per frame.
+func _rebake_meshes() -> void:
+	if _city == null:
+		_building_mesh = null
+		_road_mesh = null
+		return
+	_building_mesh = MapMeshBaker.build_buildings(_city, _quality)
+	_road_mesh = MapMeshBaker.build_roads(_city, _quality)
 
 
 func _draw() -> void:
@@ -171,8 +153,7 @@ func _draw() -> void:
 		return
 	var view := _view_rect
 	_draw_background(view)
-	_draw_buildings(view)
-	_draw_roads(view)
+	_draw_meshes(view)
 	_draw_district_labels(view)
 
 
@@ -182,19 +163,16 @@ func _draw_background(view: Rect2) -> void:
 	draw_rect(view, BACKGROUND_COLOR)
 
 
-func _draw_buildings(view: Rect2) -> void:
-	var high_quality := _quality >= 2
-	for index in building_candidates(view):
-		if not _building_valid[index]:
-			continue
-		if not _building_bounds[index].intersects(view):
-			continue
-		var polygon: PackedVector2Array = _city.buildings[index]
-		draw_colored_polygon(polygon, _building_colors[index] if _quality > 0 else BUILDING_FLAT_COLOR)
-		if high_quality and polygon.size() >= 3:
-			var outline := polygon
-			outline.append(polygon[0])
-			draw_polyline(outline, BUILDING_OUTLINE_COLOR, 1.0, true)
+## One draw_mesh() per baked layer replaces the per-road/per-building loops.
+## The whole city mesh is submitted and the GPU clips it; per-view culling
+## still applies to district labels and building_candidates().
+func _draw_meshes(view: Rect2) -> void:
+	if view.size.x <= 0.0 or view.size.y <= 0.0:
+		return
+	if _building_mesh != null and _building_mesh.get_surface_count() > 0:
+		draw_mesh(_building_mesh, null)
+	if _road_mesh != null and _road_mesh.get_surface_count() > 0:
+		draw_mesh(_road_mesh, null)
 
 
 ## Building indices whose bounding box may overlap `view`, via the spatial index.
@@ -202,30 +180,6 @@ func building_candidates(view: Rect2) -> Array[int]:
 	if _building_index == null:
 		return []
 	return _building_index.query_rect(view.grow(_building_radius))
-
-
-func _draw_roads(view: Rect2) -> void:
-	var antialiased := _quality > 0
-	if _quality > 0:
-		for index in range(_roads.size()):
-			if not _road_bounds[index].intersects(view):
-				continue
-			var road: Dictionary = _roads[index]
-			if _quality == 1 and not bool(road["major"]):
-				continue
-			var casing_points: PackedVector2Array = road["points"]
-			draw_polyline(
-				casing_points,
-				CASING_COLOR,
-				float(road["width"]) + CASING_EXTRA_WIDTH,
-				antialiased
-			)
-	for index in range(_roads.size()):
-		if not _road_bounds[index].intersects(view):
-			continue
-		var road: Dictionary = _roads[index]
-		var points: PackedVector2Array = road["points"]
-		draw_polyline(points, road["color"], float(road["width"]), antialiased)
 
 
 func _draw_district_labels(view: Rect2) -> void:

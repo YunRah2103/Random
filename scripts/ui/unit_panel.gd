@@ -3,6 +3,7 @@ extends UiPanel
 ## Filterable unit roster with state colours and fatigue bars.
 
 signal unit_selected(id: int)
+signal patrol_requested(id: int)
 
 const FILTERS: Array[Dictionary] = [
 	{"id": "all", "label": "All"},
@@ -20,6 +21,7 @@ var _filter_group: ButtonGroup
 var _filter_buttons: Dictionary = {}
 var _row_group: ButtonGroup
 var _row_buttons: Dictionary = {}
+var _patrol_button: Button
 
 
 func _build_ui() -> void:
@@ -63,6 +65,18 @@ func _build_ui() -> void:
 		_filter_buttons[filter_id] = button
 	var all_button: Button = _filter_buttons["all"]
 	all_button.set_pressed_no_signal(true)
+
+	var actions := HBoxContainer.new()
+	root.add_child(actions)
+	_patrol_button = Button.new()
+	_patrol_button.text = "PATROL"
+	_patrol_button.tooltip_text = "Send the selected unit on patrol; it auto-dispatches to nearby calls"
+	_patrol_button.disabled = true
+	_patrol_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_patrol_button.custom_minimum_size = Vector2(MIN_TOUCH_SIZE, MIN_TOUCH_SIZE)
+	_patrol_button.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_XS)
+	_patrol_button.pressed.connect(_on_patrol_pressed)
+	actions.add_child(_patrol_button)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -201,7 +215,32 @@ func _on_row_toggled(pressed: bool, id: int) -> void:
 	if not pressed:
 		return
 	_selected_id = id
+	_refresh_patrol_button()
 	unit_selected.emit(id)
+
+
+func _refresh_patrol_button() -> void:
+	if _patrol_button == null:
+		return
+	var row := _row_for(_selected_id)
+	if row.is_empty():
+		_patrol_button.disabled = true
+		_patrol_button.text = "PATROL"
+		return
+	_patrol_button.disabled = false
+	_patrol_button.text = "CANCEL PATROL" if str(row.get("state", "")) == "patrolling" else "PATROL"
+
+
+func _row_for(id: int) -> Dictionary:
+	for row in _units:
+		if int(row.get("id", -1)) == id:
+			return row
+	return {}
+
+
+func _on_patrol_pressed() -> void:
+	if _selected_id >= 0:
+		patrol_requested.emit(_selected_id)
 
 
 func _on_filter_toggled(pressed: bool, filter_id: String) -> void:

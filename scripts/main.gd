@@ -9,6 +9,7 @@ var _city_view: CityView
 var _unit_layer: UnitLayer
 var _day_night: DayNightLayer
 var _traffic_layer: TrafficVisuals
+var _weather_layer: WeatherLayer
 var _hud: Hud
 var _incident_panel: IncidentPanel
 var _unit_panel: UnitPanel
@@ -37,11 +38,16 @@ var _modes: GameModes = null
 var _menu: MainMenu = null
 var _city: CityMapData = null
 var _autostart := false
+var _audio: AudioManager = null
+var _siren_active := false
+var _alarmed: Dictionary = {}
 
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	theme = UiTheme.create()
+	_audio = AudioManager.new()
+	add_child(_audio)
 	_build_ui()
 	_connect_simulation()
 	resized.connect(_apply_layout)
@@ -62,7 +68,24 @@ func _process(delta: float) -> void:
 	if _simulation.running:
 		_simulation.tick(delta)
 		_refresh_clock()
+		_update_siren()
 	_update_unit_layer(delta)
+
+
+func _update_siren() -> void:
+	if _audio == null:
+		return
+	var responding := false
+	for unit in _simulation.units.values():
+		if unit.state == "en_route" or unit.state == "on_scene":
+			responding = true
+			break
+	if responding and not _siren_active:
+		_audio.play("siren_loop")
+		_siren_active = true
+	elif not responding and _siren_active:
+		_audio.stop("siren_loop")
+		_siren_active = false
 
 
 func _build_ui() -> void:
@@ -77,6 +100,9 @@ func _build_ui() -> void:
 		_traffic_layer = TrafficVisuals.new()
 		_traffic_layer.name = "TrafficVisuals"
 		_city_view.camera.add_child(_traffic_layer)
+		_weather_layer = WeatherLayer.new()
+		_weather_layer.name = "WeatherLayer"
+		_city_view.camera.add_child(_weather_layer)
 		_unit_layer = UnitLayer.new()
 		_unit_layer.name = "UnitLayer"
 		_city_view.camera.add_child(_unit_layer)
@@ -108,6 +134,7 @@ func _build_ui() -> void:
 	_unit_panel = UnitPanel.new()
 	_unit_panel.name = "Units"
 	_unit_panel.unit_selected.connect(_on_unit_selected)
+	_unit_panel.patrol_requested.connect(_on_patrol_requested)
 
 	_dispatch_panel = DispatchPanel.new()
 	_dispatch_panel.name = "Dispatch"
@@ -198,6 +225,8 @@ func _on_start_requested(mode: String, difficulty: String) -> void:
 	if not _simulation.setup(_city, difficulty, 12345, _modes):
 		return
 	_simulation.start()
+	if _audio != null:
+		_audio.play("city_ambience")
 	_refresh_shift_goal()
 	_refresh_incidents()
 	_refresh_units()
@@ -221,7 +250,7 @@ func _refresh_shift_goal() -> void:
 
 
 func _connect_simulation() -> void:
-	_simulation.incident_created.connect(_on_incident_changed)
+	_simulation.incident_created.connect(_on_incident_created)
 	_simulation.incident_updated.connect(_on_incident_changed)
 	_simulation.incident_closed.connect(_on_incident_closed)
 	_simulation.unit_updated.connect(_on_unit_changed)
@@ -234,7 +263,17 @@ func _refresh_clock() -> void:
 		_hud.set_clock_text(_simulation.clock.time_string())
 
 
+func _on_incident_created(incident: Incident) -> void:
+	if _audio != null:
+		_audio.play("dispatch_beep")
+	_on_incident_changed(incident)
+
+
 func _on_incident_changed(incident: Incident) -> void:
+	if incident.danger >= 70.0 and not _alarmed.has(incident.id):
+		_alarmed[incident.id] = true
+		if _audio != null:
+			_audio.play("alarm_chime")
 	_incident_rows[incident.id] = _incident_row(incident)
 	_refresh_incidents()
 	if incident.id == _selected_incident_id:
@@ -243,6 +282,7 @@ func _on_incident_changed(incident: Incident) -> void:
 
 func _on_incident_closed(incident: Incident, _report: Dictionary) -> void:
 	_incident_rows.erase(incident.id)
+	_alarmed.erase(incident.id)
 	if _selected_incident_id == incident.id:
 		_selected_incident_id = -1
 		_dialogue_incident_id = -1
@@ -294,6 +334,8 @@ func _show_incident(incident: Incident) -> void:
 		_dialogue_panel.show_call(incident.dialogue.current_text(), choices)
 		_dialogue_panel.visible = true
 		_dialogue_incident_id = incident.id
+		if _audio != null:
+			_audio.play("radio_squelch")
 
 
 func _on_unit_selected(id: int) -> void:
@@ -422,6 +464,16 @@ func _on_dispatch_requested(unit_ids: Array[int]) -> void:
 		_refresh_units()
 
 
+func _on_patrol_requested(unit_id: int) -> void:
+	if not _simulation.units.has(unit_id):
+		return
+	if _simulation.unit_patrolling(unit_id):
+		_simulation.cancel_patrol(unit_id)
+	else:
+		_simulation.assign_patrol(unit_id)
+	_refresh_units()
+
+
 func _on_action_requested(action_id: String) -> void:
 	if _selected_incident_id < 0:
 		return
@@ -459,6 +511,10 @@ func _update_unit_layer(delta: float) -> void:
 		_traffic_layer.set_traffic(_simulation.traffic)
 		_traffic_layer.set_view_rect(_city_view.camera.visible_world_rect())
 		_traffic_layer.advance(delta if _simulation.running else 0.0)
+	if _weather_layer != null and _simulation.traffic != null:
+		_weather_layer.set_weather(_simulation.traffic.weather, _simulation.traffic.weather_intensity)
+		_weather_layer.set_view_rect(_city_view.camera.visible_world_rect())
+		_weather_layer.advance(delta if _simulation.running else 0.0)
 
 
 func _on_dialogue_choice(index: int) -> void:

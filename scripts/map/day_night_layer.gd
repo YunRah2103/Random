@@ -16,6 +16,10 @@ extends Node2D
 ## ([method set_city]) and the render quality ([method set_quality]). The tint
 ## curve, lamp intensity, night test and hour wrapping are static pure helpers,
 ## so they can be unit tested without a scene tree.
+##
+## Lamp glows are baked into a cached mesh keyed by the visible rectangle and a
+## coarse hour bucket, so a static view costs one tint rectangle plus one mesh
+## draw call instead of four circles per lamp.
 
 const HOURS_PER_DAY := 24.0
 const MAX_QUALITY := 2
@@ -59,11 +63,26 @@ const LAMP_COLOR := Color(1.0, 0.78, 0.38)
 const LAMP_GLOW_RATIOS: Array[float] = [1.0, 0.7, 0.45, 0.22]
 const LAMP_GLOW_ALPHAS: Array[float] = [0.03, 0.06, 0.12, 0.26]
 
+## Coarse hour bucket for the baked glow cache: the alpha change inside a
+## quarter hour is imperceptible, so the mesh is reused until the bucket moves.
+const HOUR_BUCKET := 0.25
+## Triangle-fan resolution used when baking one glow ring.
+const GLOW_SEGMENTS := 12
+
 var _hour := 12.0
 var _view_rect := Rect2(-100000.0, -100000.0, 200000.0, 200000.0)
 var _city: CityMapData = null
 var _quality := 1
 var _lamps := PackedVector2Array()
+## Bumped whenever the lamp cache changes, invalidating the baked glow mesh.
+var _lamp_revision := 0
+var _glow_mesh: ArrayMesh = null
+var _glow_valid := false
+var _glow_rims: Array[PackedVector2Array] = []
+var _glow_view := Rect2()
+var _glow_bucket := -1
+var _glow_quality := -1
+var _glow_lamp_revision := -1
 
 
 ## Sets the clock hour. Values outside 0-24 wrap around.
@@ -185,6 +204,34 @@ static func lamp_cap(level: int) -> int:
 			return LAMP_CAP_HIGH
 
 
+## Coarse hour bucket (0..95) used to cache the baked glow mesh.
+static func hour_bucket(hour: float) -> int:
+	var bucket_count := int(round(HOURS_PER_DAY / HOUR_BUCKET))
+	return int(floor(wrap_hour(hour) / HOUR_BUCKET)) % bucket_count
+
+
+## Rim points of a circle triangle fan: [param segments] points, counter-clockwise
+## from angle 0. The segment count is clamped to at least 3 and a non-positive
+## radius collapses every point to the origin.
+## Colour of one glow ring; ring 0 is the widest and faintest.
+static func glow_ring_color(ring: int, intensity: float) -> Color:
+	var index := clampi(ring, 0, LAMP_GLOW_ALPHAS.size() - 1)
+	return Color(LAMP_COLOR, LAMP_GLOW_ALPHAS[index] * clampf(intensity, 0.0, 1.0))
+
+
+static func circle_rim(radius: float, segments: int) -> PackedVector2Array:
+	var count := maxi(segments, 3)
+	var rim := PackedVector2Array()
+	rim.resize(count)
+	if radius <= 0.0:
+		rim.fill(Vector2.ZERO)
+		return rim
+	for index in range(count):
+		var angle := TAU * float(index) / float(count)
+		rim[index] = Vector2(cos(angle), sin(angle)) * radius
+	return rim
+
+
 ## Lamp positions inside [param view] (grown by the glow radius), evenly
 ## stride-sampled down to the quality cap so the whole view stays lit.
 func visible_lamps(view: Rect2) -> PackedVector2Array:
@@ -216,20 +263,71 @@ func _draw() -> void:
 	var intensity := lamp_intensity(_hour)
 	if intensity <= 0.001:
 		return
-	for lamp in visible_lamps(view):
-		_draw_lamp(lamp, intensity)
+	if _needs_glow_rebuild(view):
+		_rebuild_glow_mesh(view, intensity)
+	if _glow_mesh != null:
+		draw_mesh(_glow_mesh, null)
 
 
-func _draw_lamp(center: Vector2, intensity: float) -> void:
+func _needs_glow_rebuild(view: Rect2) -> bool:
+	return not _glow_valid \
+		or _glow_view != view \
+		or _glow_bucket != hour_bucket(_hour) \
+		or _glow_quality != _quality \
+		or _glow_lamp_revision != _lamp_revision
+
+
+## Bakes every visible lamp glow into one [ArrayMesh]; a single
+## [method CanvasItem.draw_mesh] then replaces four [method CanvasItem.draw_circle]
+## calls per lamp. The mesh is keyed by view rectangle, quality, lamp revision
+## and hour bucket, so it is only rebuilt when one of those changes.
+func _rebuild_glow_mesh(view: Rect2, intensity: float) -> void:
+	_glow_valid = true
+	_glow_view = view
+	_glow_bucket = hour_bucket(_hour)
+	_glow_quality = _quality
+	_glow_lamp_revision = _lamp_revision
+	_glow_mesh = null
+	var lamps := visible_lamps(view)
+	if lamps.is_empty():
+		return
+	_ensure_glow_rims()
+	var ring_colors: Array[PackedColorArray] = []
 	for ring in range(LAMP_GLOW_RATIOS.size()):
-		draw_circle(
-			center,
-			LAMP_RADIUS * LAMP_GLOW_RATIOS[ring],
-			Color(LAMP_COLOR, LAMP_GLOW_ALPHAS[ring] * intensity)
-		)
+		var block := PackedColorArray()
+		block.resize(_glow_rims[ring].size() * 3)
+		block.fill(glow_ring_color(ring, intensity))
+		ring_colors.append(block)
+	var vertices := PackedVector3Array()
+	var colors := PackedColorArray()
+	for lamp in lamps:
+		for ring in range(_glow_rims.size()):
+			var rim := _glow_rims[ring]
+			var segments := rim.size()
+			for index in range(segments):
+				var next := (index + 1) % segments
+				vertices.append(Vector3(lamp.x, lamp.y, 0.0))
+				vertices.append(Vector3(lamp.x + rim[index].x, lamp.y + rim[index].y, 0.0))
+				vertices.append(Vector3(lamp.x + rim[next].x, lamp.y + rim[next].y, 0.0))
+			colors.append_array(ring_colors[ring])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_COLOR] = colors
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_glow_mesh = mesh
+
+
+func _ensure_glow_rims() -> void:
+	if not _glow_rims.is_empty():
+		return
+	for ring in range(LAMP_GLOW_RATIOS.size()):
+		_glow_rims.append(circle_rim(LAMP_RADIUS * LAMP_GLOW_RATIOS[ring], GLOW_SEGMENTS))
 
 
 func _rebuild_lamps() -> void:
+	_lamp_revision += 1
 	_lamps.clear()
 	if _city == null:
 		return

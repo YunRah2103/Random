@@ -7,7 +7,7 @@ extends RefCounted
 ## node and choice, and no placeholder content.
 
 const CATALOG_PATH := "res://data/incidents/incidents.json"
-const MIN_ENTRIES := 40
+const MIN_ENTRIES := 100
 const MIN_DEEP_DIALOGUES := 6
 const REQUIRED_KINDS: Array[String] = [
 	"crime", "medical", "collision", "fire", "disaster", "protest", "major",

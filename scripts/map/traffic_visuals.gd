@@ -14,6 +14,10 @@ extends Node2D
 ## seeded from [method slot_seed], so the same city plus the same advances always
 ## produce the same dots. Counts follow congestion, but surviving slots keep
 ## their travelled distance, so dots never teleport when the count changes.
+##
+## Every marker is emitted as triangles into one reused [ImmediateMesh] per
+## frame, so the whole traffic layer costs a single draw call instead of one per
+## dot. The unit circle rim is generated once, not per marker.
 
 const MAX_QUALITY := 2
 ## Hard cap on the dots drawn per frame, indexed by quality (low, normal, high).
@@ -22,6 +26,9 @@ const MAX_VEHICLES: Array[int] = [150, 280, 400]
 const PER_ROAD_CAP: Array[int] = [1, 3, 6]
 ## Overall count scale per quality level.
 const QUALITY_VEHICLE_SCALE: Array[float] = [0.5, 1.0, 1.5]
+## Triangle-fan resolution for caps, glows and dots: markers are a few pixels on
+## screen, so a coarse fan is indistinguishable from a filled circle.
+const CIRCLE_SEGMENTS := 8
 
 ## Relative traffic density per OSM road class (1.0 = average road).
 const ROAD_CLASS_DENSITY := {
@@ -80,6 +87,11 @@ var _view_rect := Rect2(-100000.0, -100000.0, 200000.0, 200000.0)
 ## Cached roads: {points, class, length, bounds, slots}. Each slot is
 ## {distance, direction, lane, speed, headlights}.
 var _roads: Array[Dictionary] = []
+## Reused mesh and unit circle rim: clearing an [ImmediateMesh] keeps its
+## internal buffers, and the rim template is generated once instead of per dot.
+var _mesh: ImmediateMesh = null
+var _circle_rim := PackedVector2Array()
+var _mesh_vertices := 0
 
 
 ## Replaces the displayed road network and rebuilds the road cache.
@@ -238,6 +250,44 @@ static func lane_offset(direction: Vector2, lane: int) -> Vector2:
 	return right * (float(lane) * LANE_WIDTH)
 
 
+## Rim points of a circle triangle fan centred on the origin: [param segments]
+## points, counter-clockwise from angle 0. The segment count is clamped to at
+## least 3 and a non-positive radius collapses every point to the origin.
+static func circle_rim(radius: float, segments: int) -> PackedVector2Array:
+	var count := maxi(segments, 3)
+	var rim := PackedVector2Array()
+	rim.resize(count)
+	if radius <= 0.0:
+		rim.fill(Vector2.ZERO)
+		return rim
+	for index in range(count):
+		var angle := TAU * float(index) / float(count)
+		rim[index] = Vector2(cos(angle), sin(angle)) * radius
+	return rim
+
+
+## Four corners of the axis-aligned quad around a dot, clockwise from the
+## top-left corner. A negative radius is clamped to zero.
+static func dot_quad(center: Vector2, radius: float) -> PackedVector2Array:
+	var extent := Vector2(maxf(radius, 0.0), maxf(radius, 0.0))
+	return PackedVector2Array([
+		center - extent,
+		center + Vector2(extent.x, -extent.y),
+		center + extent,
+		center + Vector2(-extent.x, extent.y),
+	])
+
+
+## Four corners of the body quad of a capsule from [param from] to [param to]:
+## [code][from-left, to-left, to-right, from-right][/code]. The width is clamped
+## to zero and a degenerate segment falls back to a horizontal axis.
+static func capsule_quad(from: Vector2, to: Vector2, width: float) -> PackedVector2Array:
+	var segment := to - from
+	var travel := segment.normalized() if segment.length_squared() > 0.0 else Vector2.RIGHT
+	var side := Vector2(-travel.y, travel.x) * (maxf(width, 0.0) * 0.5)
+	return PackedVector2Array([from + side, to + side, to - side, from - side])
+
+
 ## Position, forward direction and total length at the normalised distance
 ## [param t] along a polyline. [param t] is clamped to 0..1.
 static func sample_polyline(points: PackedVector2Array, t: float) -> Dictionary:
@@ -382,9 +432,24 @@ func _draw() -> void:
 	var view := _view_rect
 	if view.size.x <= 0.0 or view.size.y <= 0.0:
 		return
+	if _build_vehicle_mesh(view) > 0:
+		draw_mesh(_mesh, null)
+
+
+## Emits every visible marker as triangles into the reused [ImmediateMesh] and
+## returns the number of vertices added. Kept separate from [method _draw] so
+## the geometry can be checked without a scene tree.
+func _build_vehicle_mesh(view: Rect2) -> int:
+	if _mesh == null:
+		_mesh = ImmediateMesh.new()
+	if _circle_rim.is_empty():
+		_circle_rim = circle_rim(1.0, CIRCLE_SEGMENTS)
+	_mesh.clear_surfaces()
+	_mesh_vertices = 0
 	var length := _car_length(view)
 	var width := length * CAR_WIDTH_RATIO
 	var cull := view.grow(length)
+	var drawing := false
 	for road in _roads:
 		var bounds: Rect2 = road["bounds"]
 		if not bounds.grow(length).intersects(view):
@@ -402,25 +467,57 @@ func _draw() -> void:
 			var forward: Vector2 = sample["direction"]
 			var direction := forward * float(slot["direction"])
 			center += lane_offset(direction, int(slot["lane"]))
-			_draw_vehicle(center, direction, length, width, bool(slot["headlights"]))
+			if not drawing:
+				_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+				drawing = true
+			_append_vehicle(center, direction, length, width, bool(slot["headlights"]))
+	if drawing:
+		_mesh.surface_end()
+	return _mesh_vertices
 
 
-## Capsule marker: a dot at low quality, a rounded body at normal quality and
-## an extra glow at high quality.
-func _draw_vehicle(center: Vector2, direction: Vector2, length: float, width: float, headlights: bool) -> void:
+## Emits one marker: a glow at high quality, then either a dot or a rounded
+## body. Colours and sizes match the previous per-marker draw calls.
+func _append_vehicle(center: Vector2, direction: Vector2, length: float, width: float, headlights: bool) -> void:
 	var color := HEADLIGHT_COLOR if headlights else TAILLIGHT_COLOR
 	if _quality >= 2:
-		draw_circle(center, width * 1.7, Color(color.r, color.g, color.b, GLOW_ALPHA))
+		_append_circle(center, width * 1.7, Color(color.r, color.g, color.b, GLOW_ALPHA))
 	if _quality <= 0:
-		draw_circle(center, width * 0.5, color)
+		_append_circle(center, width * 0.5, color)
 		return
 	var travel := direction.normalized() if direction.length_squared() > 0.0 else Vector2.RIGHT
 	var half := maxf(length * 0.5 - width * 0.5, 0.0)
 	var front := center + travel * half
 	var rear := center - travel * half
-	draw_line(rear, front, color, width, true)
-	draw_circle(front, width * 0.5, color)
-	draw_circle(rear, width * 0.5, color)
+	var corners := capsule_quad(rear, front, width)
+	_append_quad(corners[0], corners[1], corners[2], corners[3], color)
+	_append_circle(front, width * 0.5, color)
+	_append_circle(rear, width * 0.5, color)
+
+
+## Appends a filled circle fan. The colour persists on the surface, so it is set
+## once per circle instead of once per vertex.
+func _append_circle(center: Vector2, radius: float, color: Color) -> void:
+	var segments := _circle_rim.size()
+	_mesh.surface_set_color(color)
+	for index in range(segments):
+		var next := (index + 1) % segments
+		_mesh.surface_add_vertex_2d(center)
+		_mesh.surface_add_vertex_2d(center + _circle_rim[index] * radius)
+		_mesh.surface_add_vertex_2d(center + _circle_rim[next] * radius)
+		_mesh_vertices += 3
+
+
+## Appends a quad [param a]-[param b]-[param c]-[param d] as two triangles.
+func _append_quad(a: Vector2, b: Vector2, c: Vector2, d: Vector2, color: Color) -> void:
+	_mesh.surface_set_color(color)
+	_mesh.surface_add_vertex_2d(a)
+	_mesh.surface_add_vertex_2d(b)
+	_mesh.surface_add_vertex_2d(c)
+	_mesh.surface_add_vertex_2d(a)
+	_mesh.surface_add_vertex_2d(c)
+	_mesh.surface_add_vertex_2d(d)
+	_mesh_vertices += 6
 
 
 func _car_length(view: Rect2) -> float:

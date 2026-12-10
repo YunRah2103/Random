@@ -12,10 +12,11 @@ const STATE_ON_SCENE := "on_scene"
 const STATE_TRANSPORTING := "transporting"
 const STATE_RETURNING := "returning"
 const STATE_RESTING := "resting"
+const STATE_PATROLLING := "patrolling"
 
 const STATES: Array[String] = [
 	STATE_IDLE, STATE_EN_ROUTE, STATE_ON_SCENE,
-	STATE_TRANSPORTING, STATE_RETURNING, STATE_RESTING,
+	STATE_TRANSPORTING, STATE_RETURNING, STATE_RESTING, STATE_PATROLLING,
 ]
 
 ## Kph -> meters per game minute (a game minute is 1/60 of an hour).
@@ -210,6 +211,8 @@ func _update_fatigue(delta_minutes: float) -> void:
 		rate = FATIGUE_TRANSPORT_PER_MINUTE
 	elif state == STATE_RETURNING:
 		rate = FATIGUE_RETURNING_PER_MINUTE
+	elif state == STATE_PATROLLING:
+		rate = FATIGUE_EN_ROUTE_PER_MINUTE
 	elif state == STATE_RESTING:
 		rate = -FATIGUE_REST_RECOVERY_PER_MINUTE
 	if rate > 0.0:
@@ -219,7 +222,7 @@ func _update_fatigue(delta_minutes: float) -> void:
 
 
 func _is_moving() -> bool:
-	return state == STATE_EN_ROUTE or state == STATE_RETURNING or state == STATE_TRANSPORTING
+	return state == STATE_EN_ROUTE or state == STATE_RETURNING or state == STATE_TRANSPORTING or state == STATE_PATROLLING
 
 
 static func _vector_from(raw: Variant) -> Vector2:

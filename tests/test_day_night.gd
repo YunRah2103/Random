@@ -171,3 +171,103 @@ func test_lamp_culling_and_quality_cap() -> String:
 		return "an empty view should cull every lamp"
 	layer.free()
 	return ""
+
+
+func test_hour_bucket() -> String:
+	if DayNightLayer.hour_bucket(0.0) != 0:
+		return "midnight should start bucket 0"
+	if DayNightLayer.hour_bucket(0.24) != 0:
+		return "0.24 h should stay in bucket 0"
+	if DayNightLayer.hour_bucket(0.25) != 1:
+		return "0.25 h should start bucket 1"
+	if DayNightLayer.hour_bucket(23.99) != 95:
+		return "23.99 h should be the last bucket"
+	if DayNightLayer.hour_bucket(-0.01) != 95:
+		return "negative hours should wrap into the last bucket"
+	if DayNightLayer.hour_bucket(24.1) != DayNightLayer.hour_bucket(0.1):
+		return "hours past 24 should wrap"
+	var buckets := {}
+	for step in range(960):
+		buckets[DayNightLayer.hour_bucket(float(step) * 0.025)] = true
+	if buckets.size() != 96:
+		return "expected 96 buckets in a day, got %d" % buckets.size()
+	return ""
+
+
+func test_circle_rim() -> String:
+	var rim := DayNightLayer.circle_rim(10.0, 12)
+	if rim.size() != 12:
+		return "expected 12 rim points, got %d" % rim.size()
+	for point in rim:
+		if absf(point.length() - 10.0) > EPSILON:
+			return "rim point %s is not on the 10 m circle" % point
+	if not rim[0].is_equal_approx(Vector2(10.0, 0.0)):
+		return "the first rim point should sit at angle 0, got %s" % rim[0]
+	var collapsed := DayNightLayer.circle_rim(0.0, 12)
+	for point in collapsed:
+		if point != Vector2.ZERO:
+			return "a zero radius should collapse to the origin"
+	if DayNightLayer.circle_rim(5.0, 1).size() != 3:
+		return "segments should clamp to at least 3"
+	return ""
+
+
+func test_glow_mesh_bakes_and_caches() -> String:
+	var city := CityMapData.generate_synthetic(3, Vector2(4000.0, 4000.0))
+	var layer := DayNightLayer.new()
+	layer.set_city(city)
+	layer.set_quality(2)
+	var view := Rect2(Vector2.ZERO, city.bounds.size)
+	layer.set_view_rect(view)
+	layer.set_hour(23.0)
+	var intensity := DayNightLayer.lamp_intensity(23.0)
+	layer._rebuild_glow_mesh(view, intensity)
+	if layer._glow_mesh == null:
+		layer.free()
+		return "expected a baked glow mesh at night"
+	var arrays := layer._glow_mesh.surface_get_arrays(0)
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	var lamp_total := layer.visible_lamps(view).size()
+	var expected := lamp_total * DayNightLayer.LAMP_GLOW_RATIOS.size() * DayNightLayer.GLOW_SEGMENTS * 3
+	if vertices.size() != expected:
+		layer.free()
+		return "expected %d glow vertices for %d lamps, got %d" % [expected, lamp_total, vertices.size()]
+	if colors.size() != vertices.size():
+		layer.free()
+		return "every glow vertex needs a colour"
+	var last_ring := DayNightLayer.LAMP_GLOW_ALPHAS.size() - 1
+	if DayNightLayer.glow_ring_color(0, intensity).a >= DayNightLayer.glow_ring_color(last_ring, intensity).a:
+		layer.free()
+		return "the outer ring should be fainter than the inner ring"
+	if not DayNightLayer.glow_ring_color(0, intensity).is_equal_approx(
+		Color(DayNightLayer.LAMP_COLOR, DayNightLayer.LAMP_GLOW_ALPHAS[0] * intensity)
+	):
+		layer.free()
+		return "the first ring colour does not match the palette"
+	if layer._needs_glow_rebuild(view):
+		layer.free()
+		return "a freshly baked mesh should be cached"
+	layer.set_hour(23.2)
+	if layer._needs_glow_rebuild(view):
+		layer.free()
+		return "an hour inside the same bucket should reuse the mesh"
+	layer.set_hour(23.3)
+	if not layer._needs_glow_rebuild(view):
+		layer.free()
+		return "crossing an hour bucket should invalidate the mesh"
+	layer.set_hour(23.0)
+	layer.set_view_rect(view.grow(10.0))
+	if not layer._needs_glow_rebuild(view.grow(10.0)):
+		layer.free()
+		return "a view change should invalidate the mesh"
+	layer.set_quality(1)
+	if not layer._needs_glow_rebuild(view.grow(10.0)):
+		layer.free()
+		return "a quality change should invalidate the mesh"
+	layer.set_city(CityMapData.generate_synthetic(4))
+	if not layer._needs_glow_rebuild(view.grow(10.0)):
+		layer.free()
+		return "a city change should invalidate the mesh"
+	layer.free()
+	return ""

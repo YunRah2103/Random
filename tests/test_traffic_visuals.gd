@@ -343,3 +343,98 @@ func test_total_vehicles_capped() -> String:
 		return "rush-hour traffic should show more dots than free flow (%d vs %d)" % [free_small, busy_small]
 	visuals.free()
 	return ""
+
+
+func test_circle_rim_and_quads() -> String:
+	var rim := TrafficVisuals.circle_rim(2.0, 8)
+	if rim.size() != 8:
+		return "expected 8 rim points, got %d" % rim.size()
+	for point in rim:
+		if absf(point.length() - 2.0) > EPSILON:
+			return "rim point %s is off the 2 m circle" % point
+	if not rim[0].is_equal_approx(Vector2(2.0, 0.0)):
+		return "the first rim point should sit at angle 0, got %s" % rim[0]
+	if TrafficVisuals.circle_rim(2.0, -4).size() != 3:
+		return "segments should clamp to at least 3"
+	var collapsed := TrafficVisuals.circle_rim(-1.0, 8)
+	for point in collapsed:
+		if point != Vector2.ZERO:
+			return "a negative radius should collapse to the origin"
+	var center := Vector2(10.0, -5.0)
+	var quad := TrafficVisuals.dot_quad(center, 3.0)
+	if quad.size() != 4:
+		return "a dot quad should have four corners"
+	if quad[0] != center + Vector2(-3.0, -3.0) or quad[2] != center + Vector2(3.0, 3.0):
+		return "dot quad corners are wrong: %s" % quad
+	if TrafficVisuals.dot_quad(center, -2.0)[0] != center:
+		return "a negative dot radius should clamp to zero"
+	var capsule := TrafficVisuals.capsule_quad(Vector2(0.0, 0.0), Vector2(10.0, 0.0), 4.0)
+	if capsule.size() != 4:
+		return "a capsule body should be a quad"
+	if not capsule[0].is_equal_approx(Vector2(0.0, 2.0)) or not capsule[1].is_equal_approx(Vector2(10.0, 2.0)):
+		return "capsule corners should sit half a width off the axis: %s" % capsule
+	if not capsule[2].is_equal_approx(Vector2(10.0, -2.0)) or not capsule[3].is_equal_approx(Vector2(0.0, -2.0)):
+		return "capsule right side is wrong: %s" % capsule
+	var diagonal := TrafficVisuals.capsule_quad(Vector2.ZERO, Vector2(6.0, 8.0), 2.0)
+	var along := (diagonal[1] - diagonal[0]).normalized()
+	if not along.is_equal_approx(Vector2(0.6, 0.8)):
+		return "the capsule side should follow the travel direction, got %s" % along
+	var across := diagonal[3] - diagonal[0]
+	if absf(across.normalized().dot(Vector2(0.6, 0.8))) > EPSILON:
+		return "the capsule cap edge should be perpendicular to travel"
+	if absf(across.length() - 2.0) > EPSILON:
+		return "the capsule cap edge should span the full width, got %f" % across.length()
+	var degenerate := TrafficVisuals.capsule_quad(Vector2(5.0, 5.0), Vector2(5.0, 5.0), 0.0)
+	for point in degenerate:
+		if not point.is_equal_approx(Vector2(5.0, 5.0)):
+			return "a zero-length capsule should collapse to its point"
+	return ""
+
+
+func test_mesh_batches_all_vehicles() -> String:
+	var city := CityMapData.generate_synthetic(5)
+	var traffic := _rush_hour_traffic(2)
+	var visuals := TrafficVisuals.new()
+	visuals.set_city(city)
+	visuals.set_traffic(traffic)
+	var view := Rect2(-50.0, -50.0, 2500.0, 2500.0)
+	visuals.set_view_rect(view)
+	for quality in range(TrafficVisuals.MAX_QUALITY + 1):
+		visuals.set_quality(quality)
+		visuals.advance(0.1)
+		var rows := visuals.visible_vehicle_rows(view)
+		if rows.is_empty():
+			visuals.free()
+			return "expected visible vehicles at quality %d" % quality
+		var vertices := visuals._build_vehicle_mesh(view)
+		var per_vehicle := 0
+		if quality <= 0:
+			per_vehicle = TrafficVisuals.CIRCLE_SEGMENTS * 3
+		else:
+			per_vehicle = TrafficVisuals.CIRCLE_SEGMENTS * 3 * 2 + 6
+		if quality >= 2:
+			per_vehicle += TrafficVisuals.CIRCLE_SEGMENTS * 3
+		if vertices != rows.size() * per_vehicle:
+			visuals.free()
+			return "quality %d: expected %d batched vertices for %d dots, got %d" % [
+				quality, rows.size() * per_vehicle, rows.size(), vertices
+			]
+		var arrays := visuals._mesh.surface_get_arrays(0)
+		var positions: PackedVector2Array = arrays[Mesh.ARRAY_VERTEX]
+		var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+		if positions.size() != vertices or colors.size() != vertices:
+			visuals.free()
+			return "quality %d: mesh arrays do not match the vertex count" % quality
+		for color in colors:
+			if color.a <= 0.0:
+				visuals.free()
+				return "quality %d: marker colours must be visible" % quality
+		for position in positions:
+			if not view.grow(64.0).has_point(Vector2(position.x, position.y)):
+				visuals.free()
+				return "quality %d: vertex %s escaped the culled view" % [quality, position]
+	if visuals._build_vehicle_mesh(Rect2(100000.0, 100000.0, 10.0, 10.0)) != 0:
+		visuals.free()
+		return "a view far from the city should emit no geometry"
+	visuals.free()
+	return ""
