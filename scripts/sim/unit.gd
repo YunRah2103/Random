@@ -62,6 +62,8 @@ var crew: int = 0
 var crew_max: int = 0
 var fatigue: float = 0.0
 var equipment: Array[String] = []
+## Individual crew assigned to this unit (created by the simulation).
+var crew_members: Array[CrewMember] = []
 ## -1 while the unit has no incident to attend.
 var target_incident_id: int = -1
 var path: PackedInt32Array = PackedInt32Array()
@@ -102,6 +104,16 @@ func effective_speed() -> float:
 
 func is_available() -> bool:
 	return state == STATE_IDLE and crew > 0
+
+
+## Average effective skill of the assigned crew (fatigue-adjusted). 60 when unstaffed.
+func effective_crew_skill() -> float:
+	if crew_members.is_empty():
+		return 60.0
+	var total := 0.0
+	for member in crew_members:
+		total += member.effective_skill()
+	return total / float(crew_members.size())
 
 
 func to_dict() -> Dictionary:

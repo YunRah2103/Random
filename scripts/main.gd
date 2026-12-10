@@ -7,6 +7,8 @@ const WIDE_WIDTH := 1100.0
 var _simulation := Simulation.new()
 var _city_view: CityView
 var _unit_layer: UnitLayer
+var _day_night: DayNightLayer
+var _traffic_layer: TrafficVisuals
 var _hud: Hud
 var _incident_panel: IncidentPanel
 var _unit_panel: UnitPanel
@@ -23,6 +25,10 @@ var _selected_incident_id := -1
 var _selected_unit_id := -1
 var _incident_rows: Dictionary = {}
 var _dialogue_incident_id := -1
+var _modes: GameModes = null
+var _menu: MainMenu = null
+var _city: CityMapData = null
+var _autostart := false
 
 
 func _ready() -> void:
@@ -32,7 +38,16 @@ func _ready() -> void:
 	_connect_simulation()
 	resized.connect(_apply_layout)
 	_apply_layout()
+	_autostart = _has_autostart_arg()
 	_load_city()
+
+
+## `--autostart` on the command line (or `?autostart` in a Web URL) skips the menu.
+func _has_autostart_arg() -> bool:
+	for arg in OS.get_cmdline_args() + OS.get_cmdline_user_args():
+		if str(arg).trim_prefix("-").trim_prefix("-") == "autostart":
+			return true
+	return false
 
 
 func _process(delta: float) -> void:
@@ -48,6 +63,12 @@ func _build_ui() -> void:
 	_city_view.city_loaded.connect(_on_city_loaded)
 	add_child(_city_view)
 	if _city_view.camera != null:
+		_day_night = DayNightLayer.new()
+		_day_night.name = "DayNightLayer"
+		_city_view.camera.add_child(_day_night)
+		_traffic_layer = TrafficVisuals.new()
+		_traffic_layer.name = "TrafficVisuals"
+		_city_view.camera.add_child(_traffic_layer)
 		_unit_layer = UnitLayer.new()
 		_unit_layer.name = "UnitLayer"
 		_city_view.camera.add_child(_unit_layer)
@@ -100,14 +121,59 @@ func _load_city() -> void:
 
 
 func _on_city_loaded(city: CityMapData) -> void:
-	var ok := _simulation.setup(city, "normal")
-	if ok:
-		_simulation.start()
-		_hud.set_shift_goal("Shift goal: resolve 5 incidents", 0.0)
-		_refresh_incidents()
-		_refresh_units()
-	else:
+	_city = city
+	if _day_night != null:
+		_day_night.set_city(city)
+	if _traffic_layer != null:
+		_traffic_layer.set_city(city)
+	if not _simulation.setup(city, "normal", 12345, GameModes.new("career", "normal")):
 		_hud.set_shift_goal("City loaded, but the road network could not be built", 0.0)
+		return
+	_refresh_incidents()
+	_refresh_units()
+	if _autostart:
+		_on_start_requested("career", "normal")
+	else:
+		_show_main_menu()
+
+
+func _show_main_menu() -> void:
+	if _menu != null:
+		_menu.queue_free()
+	_menu = MainMenu.new()
+	if _city != null:
+		_menu.set_city_name(_city.display_name)
+	_menu.start_requested.connect(_on_start_requested)
+	add_child(_menu)
+
+
+func _on_start_requested(mode: String, difficulty: String) -> void:
+	if _city == null:
+		return
+	_modes = GameModes.new(mode, difficulty)
+	if not _simulation.setup(_city, difficulty, 12345, _modes):
+		return
+	_simulation.start()
+	_refresh_shift_goal()
+	_refresh_incidents()
+	_refresh_units()
+	if _menu != null:
+		_menu.queue_free()
+		_menu = null
+
+
+func _refresh_shift_goal() -> void:
+	if _modes == null or _simulation.career == null:
+		return
+	var goals: Array = _modes.shift_descriptor().get("goals", [])
+	if goals.is_empty():
+		_hud.set_shift_goal("Sandbox - free play", 0.0)
+		return
+	var goal: Dictionary = goals[0]
+	var goal_id := str(goal.get("id", ""))
+	var target := maxf(1.0, _simulation.career.goal_target(goal_id))
+	var progress := _simulation.career.goal_progress(goal_id)
+	_hud.set_shift_goal("%s: %d/%d" % [str(goal.get("text", "Shift goal")), int(progress), int(target)], clampf(progress / target, 0.0, 1.0))
 
 
 func _connect_simulation() -> void:
@@ -142,6 +208,7 @@ func _on_incident_closed(incident: Incident, _report: Dictionary) -> void:
 		_dialogue_panel.visible = false
 	_refresh_incidents()
 	_refresh_units()
+	_refresh_shift_goal()
 
 
 func _on_unit_changed(_unit: Unit) -> void:
@@ -225,6 +292,13 @@ func _update_unit_layer(delta: float) -> void:
 	_unit_layer.set_units(rows)
 	_unit_layer.set_selected(_selected_unit_id)
 	_unit_layer.advance(delta)
+	if _day_night != null and _simulation.clock != null:
+		_day_night.set_view_rect(_city_view.camera.visible_world_rect())
+		_day_night.set_hour(_simulation.clock.total_minutes / 60.0)
+	if _traffic_layer != null:
+		_traffic_layer.set_traffic(_simulation.traffic)
+		_traffic_layer.set_view_rect(_city_view.camera.visible_world_rect())
+		_traffic_layer.advance(delta if _simulation.running else 0.0)
 
 
 func _on_dialogue_choice(index: int) -> void:
@@ -270,7 +344,7 @@ func _refresh_units() -> void:
 			"name": unit.unit_name,
 			"service": unit.service,
 			"state": unit.state,
-			"crew": unit.crew,
+			"crew": "%d/%d" % [unit.crew, unit.crew_max],
 			"fatigue": unit.fatigue,
 		})
 	_unit_panel.set_units(rows)
@@ -285,6 +359,7 @@ func _incident_row(incident: Incident) -> Dictionary:
 		"elapsed": int(incident.elapsed_minutes),
 		"services": incident.definition.services,
 		"stage": incident.stage,
+		"casualties": incident.casualties,
 	}
 
 

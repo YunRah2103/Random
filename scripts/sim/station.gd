@@ -8,6 +8,8 @@ var name: String = ""
 var service: String = "police"
 var position: Vector2 = Vector2.ZERO
 var unit_ids: Array[int] = []
+## Purchased specialist units attached to this station (see SpecialistUnits).
+var specialist_ids: Array[String] = []
 
 
 static func create(station_id: int, station_name: String, station_service: String, station_position: Vector2) -> Station:
@@ -43,6 +45,7 @@ func to_dict() -> Dictionary:
 		"service": service,
 		"position": [position.x, position.y],
 		"unit_ids": unit_ids.duplicate(),
+		"specialist_ids": specialist_ids.duplicate(),
 	}
 
 
@@ -58,4 +61,6 @@ static func from_dict(data: Dictionary) -> Station:
 		station.position = Vector2(float(raw_position[0]), float(raw_position[1]))
 	for unit_id in data.get("unit_ids", []):
 		station.unit_ids.append(int(unit_id))
+	for specialist_id in data.get("specialist_ids", []):
+		station.specialist_ids.append(str(specialist_id))
 	return station

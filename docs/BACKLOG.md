@@ -27,12 +27,18 @@ Living backlog. `[x]` done, `[~]` in progress, `[ ]` pending. The lead updates i
 - [x] Incident evolution driven by player actions (danger, progress, flags, casualties)
 - [x] Traffic and weather affecting unit speed (hour-of-day congestion, rain/fog/storm)
 - [x] Animated unit markers with pulsing emergency lights on the map
-- [~] Spatial index module ready (`SpatialIndex`, tested) - renderer/dispatch integration pending
-- [~] Career/sandbox mode module ready (`GameModes`, tested) - menu integration pending
-- [ ] Individual crew members, skills, equipment and fatigue (unit-level fatigue exists)
-- [ ] Budgets, recruitment, equipment shop and training
-- [ ] Career shift UI, sandbox settings UI and save-slot menu
-- [ ] Specialist units and heavier police/fire command (helicopter, SWAT, ladder platforms)
+- [x] Animated road traffic dots scaled by congestion
+- [x] Day/night map tint and street lights driven by the clock
+- [x] Individual crew members with skill, equipment, fatigue and XP feeding tactical effectiveness
+- [x] Specialist unit catalog (SWAT, K9, helicopter, ladder, hazmat, critical care) with station purchase API and tactical bonuses
+- [x] Start menu for career/sandbox and difficulty selection, gated shift start
+- [x] Spatial index wired into map building culling
+- [x] Career/sandbox mode module wired into simulation setup (starting money, spawn multiplier, shift goals)
+- [~] Spatial index in dispatch/unit queries - renderer integration done
+- [ ] Specialist purchase shop UI, crew management screen and hospital capacity UI
+- [ ] Budgets, recruitment, equipment shop and training screens
+- [ ] Career shift UI details (XP, rank, unlocks) and sandbox settings UI beyond the start menu
+- [ ] Individual crew differentiation (per-member fatigue and skills beyond the unit average)
 
 ## Milestone 3 - Content and polish
 

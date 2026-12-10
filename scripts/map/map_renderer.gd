@@ -62,6 +62,8 @@ var _road_bounds: Array[Rect2] = []
 var _building_bounds: Array[Rect2] = []
 var _building_colors: Array[Color] = []
 var _building_valid: Array[bool] = []
+var _building_index: SpatialIndex = null
+var _building_radius: float = 0.0
 
 
 ## Replaces the displayed extract and rebuilds the draw cache.
@@ -131,12 +133,19 @@ func _rebuild_cache() -> void:
 	for priority in priorities:
 		for road in buckets[priority]:
 			_cache_road(road)
+	_building_index = SpatialIndex.new(128.0)
+	_building_radius = 0.0
 	for index in range(_city.buildings.size()):
 		var polygon: PackedVector2Array = _city.buildings[index]
-		_building_bounds.append(_polygon_bounds(polygon).grow(1.0))
+		var polygon_bounds := _polygon_bounds(polygon)
+		_building_bounds.append(polygon_bounds.grow(1.0))
 		_building_colors.append(BUILDING_PALETTE[index % BUILDING_PALETTE.size()])
 		# Self-intersecting or degenerate outlines make the canvas triangulation fail.
-		_building_valid.append(polygon.size() >= 3 and not Geometry2D.triangulate_polygon(polygon).is_empty())
+		var valid := polygon.size() >= 3 and not Geometry2D.triangulate_polygon(polygon).is_empty()
+		_building_valid.append(valid)
+		if valid:
+			_building_index.insert(index, polygon_bounds.get_center())
+			_building_radius = maxf(_building_radius, polygon_bounds.size.length() * 0.5)
 
 
 func _cache_road(road: Dictionary) -> void:
@@ -175,7 +184,7 @@ func _draw_background(view: Rect2) -> void:
 
 func _draw_buildings(view: Rect2) -> void:
 	var high_quality := _quality >= 2
-	for index in range(_building_bounds.size()):
+	for index in building_candidates(view):
 		if not _building_valid[index]:
 			continue
 		if not _building_bounds[index].intersects(view):
@@ -186,6 +195,13 @@ func _draw_buildings(view: Rect2) -> void:
 			var outline := polygon
 			outline.append(polygon[0])
 			draw_polyline(outline, BUILDING_OUTLINE_COLOR, 1.0, true)
+
+
+## Building indices whose bounding box may overlap `view`, via the spatial index.
+func building_candidates(view: Rect2) -> Array[int]:
+	if _building_index == null:
+		return []
+	return _building_index.query_rect(view.grow(_building_radius))
 
 
 func _draw_roads(view: Rect2) -> void:

@@ -291,7 +291,7 @@ func available_actions(services_on_scene: Dictionary) -> Array[Dictionary]:
 
 ## Executes one tactical action. The caller checks availability through available_actions().
 ## Returns {ok, message, events, transport}; transport means a casualty should be moved to hospital.
-func perform_action(action_id: String, services_on_scene: Dictionary) -> Dictionary:
+func perform_action(action_id: String, services_on_scene: Dictionary, skill_factor: float = 1.0) -> Dictionary:
 	if is_finished():
 		return {"ok": false, "message": "Incident is already closed", "events": [], "transport": false}
 	if not TACTICAL_ACTIONS.has(action_id):
@@ -306,8 +306,12 @@ func perform_action(action_id: String, services_on_scene: Dictionary) -> Diction
 
 	var data: Dictionary = TACTICAL_ACTIONS[action_id]
 	var events: Array[String] = []
-	danger = clampf(danger + float(data.get("danger", 0.0)), 0.0, MAX_DANGER)
-	progress_minutes += float(data.get("progress", 0.0))
+	var factor := clampf(skill_factor, 0.6, 1.4)
+	var danger_delta := float(data.get("danger", 0.0))
+	if danger_delta < 0.0:
+		danger_delta *= factor
+	danger = clampf(danger + danger_delta, 0.0, MAX_DANGER)
+	progress_minutes += float(data.get("progress", 0.0)) * factor
 	water_supply = clampf(water_supply + float(data.get("refill", 0.0)) - float(data.get("water", 0.0)), 0.0, MAX_WATER)
 	if data.has("sets"):
 		for key in data["sets"]:

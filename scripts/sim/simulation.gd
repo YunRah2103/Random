@@ -38,13 +38,17 @@ var traffic: TrafficSystem
 var rng := RandomNumberGenerator.new()
 var next_unit_id := 1
 var next_incident_id := 1
+var next_crew_id := 1
 var running := false
+
+## Multiplier on incident spawn rate (career/sandbox mode, on top of difficulty).
+var spawn_multiplier := 1.0
 
 var _spawn_countdown := 8.0
 var _hospital_recovery: Array[Dictionary] = []
 
 
-func setup(city_data: CityMapData, difficulty_id: String = "normal", seed_value: int = 12345) -> bool:
+func setup(city_data: CityMapData, difficulty_id: String = "normal", seed_value: int = 12345, game_modes: GameModes = null) -> bool:
 	if city_data == null:
 		return false
 	rng.seed = seed_value
@@ -55,6 +59,12 @@ func setup(city_data: CityMapData, difficulty_id: String = "normal", seed_value:
 	economy = Economy.new()
 	economy.money = difficulty.starting_money
 	career = Career.new()
+	spawn_multiplier = 1.0
+	if game_modes != null:
+		economy.money = game_modes.starting_money()
+		spawn_multiplier = game_modes.spawn_multiplier()
+		if game_modes.is_career():
+			career.set_goals(game_modes.shift_descriptor().get("goals", []))
 	network = RoadNetwork.new()
 	network.build_from_city(city)
 	var catalog := IncidentDefinition.load_catalog(INCIDENT_CATALOG_PATH)
@@ -90,7 +100,7 @@ func tick(real_seconds: float) -> void:
 	_spawn_countdown -= minutes
 	if _spawn_countdown <= 0.0:
 		_spawn_incident()
-		_spawn_countdown = generator.next_spawn_minutes(clock.hour(), difficulty.spawn_multiplier)
+		_spawn_countdown = generator.next_spawn_minutes(clock.hour(), difficulty.spawn_multiplier * spawn_multiplier)
 	money_changed.emit(economy.money)
 
 
@@ -155,11 +165,65 @@ func tactical_actions_for(incident_id: int) -> Array[Dictionary]:
 	return rows
 
 
+## Crew-skill multiplier (0.6-1.4) for a service working an incident; 1.0 without units.
+func _service_skill_factor(incident: Incident, service: String, action_id: String = "") -> float:
+	var total := 0.0
+	var count := 0
+	var specialist_ids: Array[String] = []
+	for unit_id in incident.assigned_units:
+		if units.has(unit_id):
+			var unit: Unit = units[unit_id]
+			if unit.service == service and unit.state == "on_scene" and unit.target_incident_id == incident.id:
+				total += unit.effective_crew_skill()
+				count += 1
+				var station := _station_by_id(unit.station_id)
+				if station != null:
+					for specialist_id in station.specialist_ids:
+						if not specialist_ids.has(specialist_id):
+							specialist_ids.append(specialist_id)
+	if count == 0:
+		return 1.0
+	var factor := clampf((total / float(count)) / 60.0, 0.6, 1.4)
+	if not action_id.is_empty():
+		factor += SpecialistUnits.action_bonus(specialist_ids, action_id)
+	return clampf(factor, 0.6, 1.6)
+
+
+## Buys a specialist unit for a station when the budget and career rank allow it.
+func purchase_specialist(station_id: int, specialist_id: String) -> Dictionary:
+	if not SpecialistUnits.is_specialist(specialist_id):
+		return {"ok": false, "message": "Unknown specialist unit"}
+	var station := _station_by_id(station_id)
+	if station == null:
+		return {"ok": false, "message": "Unknown station"}
+	if station.specialist_ids.has(specialist_id):
+		return {"ok": false, "message": "Already assigned to this station"}
+	var data := SpecialistUnits.get_unit(specialist_id)
+	if not SpecialistUnits.affordable(specialist_id, economy.money, career.rank()):
+		return {"ok": false, "message": "Requires rank %d and $%d" % [int(data["required_rank"]), int(data["cost"])]}
+	if not economy.debit(float(data["cost"]), "specialist:%s" % specialist_id):
+		return {"ok": false, "message": "Not enough money"}
+	station.specialist_ids.append(specialist_id)
+	money_changed.emit(economy.money)
+	return {"ok": true, "message": "%s assigned to %s" % [str(data["label"]), station.name]}
+
+
+func _station_by_id(station_id: int) -> Station:
+	for station in stations:
+		if station.id == station_id:
+			return station
+	return null
+
+
 func perform_tactical_action(incident_id: int, action_id: String) -> Dictionary:
 	if not incidents.has(incident_id):
 		return {"ok": false, "message": "Unknown incident"}
 	var incident: Incident = incidents[incident_id]
-	var result := incident.perform_action(action_id, services_on_scene(incident))
+	var services := services_on_scene(incident)
+	var service := "police"
+	if Incident.TACTICAL_ACTIONS.has(action_id):
+		service = str(Incident.TACTICAL_ACTIONS[action_id]["service"])
+	var result := incident.perform_action(action_id, services, _service_skill_factor(incident, service, action_id))
 	if not bool(result.get("ok", false)):
 		return result
 	if bool(result.get("transport", false)):
@@ -260,6 +324,9 @@ func _spawn_stations() -> void:
 			var unit := Unit.create(next_unit_id, service, station.id, station.position)
 			unit.unit_name = names[i]
 			next_unit_id += 1
+			unit.crew_members = CrewMember.roster(unit.crew_max, service, rng, next_crew_id)
+			next_crew_id += unit.crew_max
+			unit.crew = unit.crew_members.size()
 			units[unit.id] = unit
 			station.unit_ids.append(unit.id)
 
@@ -269,6 +336,9 @@ func _tick_units(minutes: float) -> void:
 		var previous_state: String = unit.state
 		unit.speed_multiplier = traffic.speed_multiplier(_road_class_for(unit))
 		unit.tick(minutes, network)
+		# First pass at individual fatigue: crew share the unit's fatigue level.
+		for member in unit.crew_members:
+			member.fatigue = unit.fatigue
 		if unit.state == "transporting" and _unit_path_complete(unit):
 			unit.state = "returning"
 			_send_unit_home(unit.id)

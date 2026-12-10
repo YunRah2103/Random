@@ -11,12 +11,19 @@ var _failed := 0
 
 
 func _initialize() -> void:
+	pass
+
+
+func _process(_delta: float) -> bool:
+	# Run once, after the SceneTree root is live, so widget tests can add Controls to
+	# the tree and get their _ready() called exactly like in the running game.
 	for file in DirAccess.get_files_at(TESTS_DIR):
 		if file.begins_with("test_") and file.ends_with(".gd"):
 			_run_file(file)
 	print("")
 	print("Tests: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
+	return true
 
 
 func _run_file(file: String) -> void:
