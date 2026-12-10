@@ -1,0 +1,89 @@
+extends RefCounted
+## Widget tests for the on-screen touch control cluster.
+
+
+func test_buttons_exist_and_emit() -> String:
+	var controls := TouchControls.new()
+	var root: Window = (Engine.get_main_loop() as SceneTree).root
+	root.add_child(controls)
+	var counts: Dictionary = {"zoom_in": 0, "zoom_out": 0, "centre": 0, "pause": 0, "dispatch": 0}
+	controls.zoom_in.connect(func() -> void: counts["zoom_in"] += 1)
+	controls.zoom_out.connect(func() -> void: counts["zoom_out"] += 1)
+	controls.centre_requested.connect(func() -> void: counts["centre"] += 1)
+	controls.pause_toggled.connect(func() -> void: counts["pause"] += 1)
+	controls.dispatch_requested.connect(func() -> void: counts["dispatch"] += 1)
+	for button in _buttons(controls):
+		button.pressed.emit()
+	var result := ""
+	for key in counts:
+		if int(counts[key]) != 1:
+			result = "signal %s emitted %d times" % [key, int(counts[key])]
+			break
+	_despawn(controls)
+	return result
+
+
+func test_touch_enable_visibility() -> String:
+	var controls := TouchControls.new()
+	var root: Window = (Engine.get_main_loop() as SceneTree).root
+	root.add_child(controls)
+	var result := ""
+	controls.set_touch_enabled(false)
+	if controls.visible:
+		result = "controls should hide when touch is disabled"
+	elif controls.touch_enabled():
+		result = "touch_enabled should report false"
+	else:
+		controls.set_touch_enabled(true)
+		if not controls.visible:
+			result = "controls should show when touch is enabled"
+	_despawn(controls)
+	return result
+
+
+func test_button_sizes_are_touch_friendly() -> String:
+	var controls := TouchControls.new()
+	var root: Window = (Engine.get_main_loop() as SceneTree).root
+	root.add_child(controls)
+	var result := ""
+	for button in _buttons(controls):
+		if button.custom_minimum_size.x < 56.0 or button.custom_minimum_size.y < 56.0:
+			result = "touch button '%s' is smaller than 56 px" % button.text
+			break
+	_despawn(controls)
+	return result
+
+
+func test_dispatch_and_pause_state() -> String:
+	var controls := TouchControls.new()
+	var root: Window = (Engine.get_main_loop() as SceneTree).root
+	root.add_child(controls)
+	var result := ""
+	controls.set_dispatch_available(false)
+	var dispatch_button: Button = _buttons(controls)[0]
+	if not dispatch_button.disabled:
+		result = "dispatch should be disabled when unavailable"
+	else:
+		controls.set_dispatch_available(true)
+		if dispatch_button.disabled:
+			result = "dispatch should be enabled when available"
+		controls.set_paused(true)
+		var pause_button: Button = _buttons(controls)[1]
+		if pause_button.text != "▶":
+			result = "paused state should show a play icon, got '%s'" % pause_button.text
+	_despawn(controls)
+	return result
+
+
+func _buttons(controls: TouchControls) -> Array[Button]:
+	var buttons: Array[Button] = []
+	for child in controls._root.get_children():
+		if child is Button:
+			buttons.append(child)
+	return buttons
+
+
+func _despawn(controls: TouchControls) -> void:
+	var root: Window = (Engine.get_main_loop() as SceneTree).root
+	root.remove_child(controls)
+	controls.queue_free()

@@ -1,0 +1,16 @@
+[
+  {
+    "id": "berlin-mitte",
+    "display_name": "Berlin - Mitte",
+    "path": "res://data/city/berlin-mitte.json",
+    "center": [52.52, 13.405],
+    "difficulty_hint": "easy"
+  },
+  {
+    "id": "london",
+    "display_name": "London - Central",
+    "path": "res://data/city/london.json",
+    "center": [51.5074, -0.1278],
+    "difficulty_hint": "normal"
+  }
+]

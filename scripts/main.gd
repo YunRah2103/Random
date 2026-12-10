@@ -1,23 +1,980 @@
 extends Control
-## Starter screen: proves the project boots and input works on every export target.
+## Game shell: builds the map view, HUD and side panels, owns the Simulation and wires the UI.
 
-@onready var _counter_label: Label = %CounterLabel
-@onready var _click_button: Button = %ClickButton
+const NARROW_WIDTH := 720.0
+const WIDE_WIDTH := 1100.0
 
-var _state := GameState.new()
-var _clicks := 0
+var _simulation := Simulation.new()
+var _city_view: CityView
+var _unit_layer: UnitLayer
+var _day_night: DayNightLayer
+var _traffic_layer: TrafficVisuals
+var _weather_layer: WeatherLayer
+var _hud: Hud
+var _incident_panel: IncidentPanel
+var _unit_panel: UnitPanel
+var _dialogue_panel: DialoguePanel
+var _dispatch_panel: DispatchPanel
+var _tactical_panel: TacticalPanel
+var _management_panel: ManagementPanel
+var _hq_button: Button
+var _management_service := "police"
+var _management_unit_id := -1
+var _management_station_id := -1
+var _save_menu: SaveMenu
+var _save_button: Button
+var _save_service := SaveService.new()
+var _career_panel: CareerPanel
+var _career_button: Button
+var _tutorial: TutorialPanel
+var _touch_controls: TouchControls
+var _more_tab: VBoxContainer
+var _toasts: ToastFeed
+
+var _wide_layer: Control
+var _left_column: Control
+var _right_column: VBoxContainer
+var _narrow_tabs: TabContainer
+var _layout_mode := ""
+var _selected_incident_id := -1
+var _selected_unit_id := -1
+var _incident_rows: Dictionary = {}
+var _dialogue_incident_id := -1
+var _modes: GameModes = null
+var _menu: MainMenu = null
+var _city: CityMapData = null
+var _autostart := false
+var _pending_start: Dictionary = {}
+var _unlocked_regions: Dictionary = {}
+var _audio: AudioManager = null
+var _siren_active := false
+var _alarmed: Dictionary = {}
 
 
 func _ready() -> void:
-	_click_button.pressed.connect(_on_click)
-	_refresh()
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	theme = UiTheme.create()
+	_audio = AudioManager.new()
+	add_child(_audio)
+	_build_ui()
+	_connect_simulation()
+	resized.connect(_apply_layout)
+	_apply_content_scale()
+	get_window().size_changed.connect(_apply_content_scale)
+	_apply_layout()
+	_autostart = _has_autostart_arg()
+	_load_city()
 
 
-func _on_click() -> void:
-	_clicks += 1
-	_state.add_score(10)
-	_refresh()
+## `--autostart` on the command line (or `?autostart` in a Web URL) skips the menu.
+func _has_autostart_arg() -> bool:
+	for arg in OS.get_cmdline_args() + OS.get_cmdline_user_args():
+		if str(arg).trim_prefix("-").trim_prefix("-") == "autostart":
+			return true
+	return false
 
 
-func _refresh() -> void:
-	_counter_label.text = "Clicks: %d  |  Score: %d" % [_clicks, _state.score]
+func _process(delta: float) -> void:
+	if _simulation.running:
+		_simulation.tick(delta)
+		_refresh_clock()
+		_update_siren()
+	_update_unit_layer(delta)
+	if _toasts != null:
+		_toasts.advance(delta)
+
+
+func _update_siren() -> void:
+	if _audio == null:
+		return
+	var responding := false
+	for unit in _simulation.units.values():
+		if unit.state == "en_route" or unit.state == "on_scene":
+			responding = true
+			break
+	if responding and not _siren_active:
+		_audio.play("siren_loop")
+		_siren_active = true
+	elif not responding and _siren_active:
+		_audio.stop("siren_loop")
+		_siren_active = false
+
+
+func _build_ui() -> void:
+	_city_view = CityView.new()
+	_city_view.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_city_view.city_loaded.connect(_on_city_loaded)
+	add_child(_city_view)
+	if _city_view.camera != null:
+		_day_night = DayNightLayer.new()
+		_day_night.name = "DayNightLayer"
+		_city_view.camera.add_child(_day_night)
+		_traffic_layer = TrafficVisuals.new()
+		_traffic_layer.name = "TrafficVisuals"
+		_city_view.camera.add_child(_traffic_layer)
+		_weather_layer = WeatherLayer.new()
+		_weather_layer.name = "WeatherLayer"
+		_city_view.camera.add_child(_weather_layer)
+		_unit_layer = UnitLayer.new()
+		_unit_layer.name = "UnitLayer"
+		_city_view.camera.add_child(_unit_layer)
+		_city_view.camera.tapped.connect(_on_map_tapped)
+		_city_view.camera.long_pressed.connect(_on_map_tapped)
+
+	_wide_layer = Control.new()
+	_wide_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_wide_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_wide_layer)
+
+	_left_column = Control.new()
+	_left_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wide_layer.add_child(_left_column)
+
+	_right_column = VBoxContainer.new()
+	_right_column.add_theme_constant_override("separation", 8)
+	_wide_layer.add_child(_right_column)
+
+	_hud = Hud.new()
+	_hud.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_hud.offset_bottom = 56
+	add_child(_hud)
+	_hud.speed_changed.connect(_on_speed_changed)
+	_hud.pause_toggled.connect(_on_pause_toggled)
+
+	_touch_controls = TouchControls.new()
+	add_child(_touch_controls)
+	_touch_controls.set_touch_enabled(DisplayServer.is_touchscreen_available())
+	_touch_controls.zoom_in.connect(_on_touch_zoom.bind(1.25))
+	_touch_controls.zoom_out.connect(_on_touch_zoom.bind(0.8))
+	_touch_controls.centre_requested.connect(_on_touch_centre)
+	_touch_controls.pause_toggled.connect(_on_touch_pause)
+	_touch_controls.dispatch_requested.connect(_on_touch_dispatch)
+
+	_toasts = ToastFeed.new()
+	add_child(_toasts)
+
+	_incident_panel = IncidentPanel.new()
+	_incident_panel.name = "Calls"
+	_incident_panel.incident_selected.connect(_on_incident_selected)
+
+	_unit_panel = UnitPanel.new()
+	_unit_panel.name = "Units"
+	_unit_panel.unit_selected.connect(_on_unit_selected)
+	_unit_panel.patrol_requested.connect(_on_patrol_requested)
+
+	_dispatch_panel = DispatchPanel.new()
+	_dispatch_panel.name = "Dispatch"
+	_dispatch_panel.dispatch_requested.connect(_on_dispatch_requested)
+
+	_tactical_panel = TacticalPanel.new()
+	_tactical_panel.name = "Tactical"
+	_tactical_panel.action_requested.connect(_on_action_requested)
+
+	_dialogue_panel = DialoguePanel.new()
+	_dialogue_panel.visible = false
+	_dialogue_panel.choice_selected.connect(_on_dialogue_choice)
+	add_child(_dialogue_panel)
+
+	_management_panel = ManagementPanel.new()
+	_management_panel.visible = false
+	_management_panel.purchase_requested.connect(_on_management_purchase)
+	_management_panel.close_requested.connect(_close_management)
+	add_child(_management_panel)
+
+	_hq_button = _hud.add_action_button("HQ", "Headquarters: recruitment, equipment, training and specialists")
+	_hq_button.pressed.connect(_toggle_management)
+
+	_save_menu = SaveMenu.new()
+	_save_menu.visible = false
+	_save_menu.save_requested.connect(_on_save_requested)
+	_save_menu.load_requested.connect(_on_load_requested)
+	_save_menu.delete_requested.connect(_on_delete_requested)
+	_save_menu.close_requested.connect(_close_save_menu)
+	add_child(_save_menu)
+
+	_save_button = _hud.add_action_button("SAVES", "Save or load a campaign")
+	_save_button.pressed.connect(_toggle_save_menu)
+
+	_career_panel = CareerPanel.new()
+	_career_panel.visible = false
+	_career_panel.purchase_requested.connect(_on_career_purchase)
+	_career_panel.close_requested.connect(_close_career)
+	add_child(_career_panel)
+
+	_career_button = _hud.add_action_button("CAREER", "Career progression, station expansion and vehicle purchases")
+	_career_button.pressed.connect(_toggle_career)
+
+	_tutorial = TutorialPanel.new()
+	add_child(_tutorial)
+
+
+func _load_city() -> void:
+	if not _city_view.load_city(Simulation.CITY_PATH):
+		_on_city_loaded(CityMapData.generate_synthetic())
+
+
+func _on_city_loaded(city: CityMapData) -> void:
+	_city = city
+	if _day_night != null:
+		_day_night.set_city(city)
+	if _traffic_layer != null:
+		_traffic_layer.set_city(city)
+	if not _pending_start.is_empty():
+		var pending := _pending_start
+		_pending_start = {}
+		_start_shift(str(pending.get("mode", "career")), str(pending.get("difficulty", "normal")))
+		return
+	if not _simulation.setup(city, "normal", 12345, GameModes.new("career", "normal")):
+		_hud.set_shift_goal("City loaded, but the road network could not be built", 0.0)
+		return
+	_refresh_incidents()
+	_refresh_units()
+	_refresh_hint()
+	if _autostart:
+		_on_start_requested("career", "normal")
+	else:
+		_show_main_menu()
+
+
+func _show_main_menu() -> void:
+	if _menu != null:
+		_menu.queue_free()
+	_menu = MainMenu.new()
+	if _city != null:
+		_menu.set_city_name(_city.display_name)
+	var rows: Array[Dictionary] = []
+	var cities := CityRegistry.all()
+	for index in cities.size():
+		var entry: Dictionary = cities[index]
+		var id := str(entry.get("id", ""))
+		var unlocked := index == 0 or id == CityRegistry.default_id() or _unlocked_regions.has(id)
+		rows.append({
+			"id": id,
+			"display_name": str(entry.get("display_name", id)),
+			"enabled": unlocked,
+			"reason": "" if unlocked else "Locked",
+		})
+	_menu.set_cities(rows)
+	if _city != null:
+		_menu.select_city(_city.id)
+	_menu.start_requested.connect(_on_start_requested)
+	add_child(_menu)
+
+
+func _on_start_requested(mode: String, difficulty: String) -> void:
+	if _city == null:
+		return
+	var city_id := CityRegistry.default_id()
+	if _menu != null:
+		var selected := _menu.selected_city_id()
+		if not selected.is_empty():
+			city_id = selected
+	if _city.id == city_id:
+		_start_shift(mode, difficulty)
+		return
+	var entry := CityRegistry.get_city(city_id)
+	var path := str(entry.get("path", ""))
+	if path.is_empty():
+		path = "res://data/city/%s.json" % city_id
+	_pending_start = {"mode": mode, "difficulty": difficulty}
+	if not _city_view.load_city(path):
+		_pending_start = {}
+		if _city != null:
+			_start_shift(mode, difficulty)
+
+
+func _start_shift(mode: String, difficulty: String) -> void:
+	if _city == null:
+		return
+	_modes = GameModes.new(mode, difficulty)
+	if not _simulation.setup(_city, difficulty, 12345, _modes):
+		return
+	_simulation.start()
+	if _audio != null:
+		_audio.play("city_ambience")
+	if _toasts != null:
+		_toasts.push("Shift started - keep the city safe", "success", 4.0)
+	_refresh_shift_goal()
+	_refresh_incidents()
+	_refresh_units()
+	_refresh_hint()
+	_update_touch_actions()
+	if _menu != null:
+		_menu.queue_free()
+		_menu = null
+	if _tutorial != null and not TutorialPanel.load_completed():
+		_tutorial.start()
+
+
+func _refresh_shift_goal() -> void:
+	if _modes == null or _simulation.career == null:
+		return
+	var goals: Array = _modes.shift_descriptor().get("goals", [])
+	if goals.is_empty():
+		_hud.set_shift_goal("Sandbox - free play", 0.0)
+		return
+	var goal: Dictionary = goals[0]
+	var goal_id := str(goal.get("id", ""))
+	var target := maxf(1.0, _simulation.career.goal_target(goal_id))
+	var progress := _simulation.career.goal_progress(goal_id)
+	_hud.set_shift_goal("%s: %d/%d" % [str(goal.get("text", "Shift goal")), int(progress), int(target)], clampf(progress / target, 0.0, 1.0))
+
+
+func _connect_simulation() -> void:
+	_simulation.incident_created.connect(_on_incident_created)
+	_simulation.incident_updated.connect(_on_incident_changed)
+	_simulation.incident_closed.connect(_on_incident_closed)
+	_simulation.unit_updated.connect(_on_unit_changed)
+	_simulation.money_changed.connect(_on_money_changed)
+	_simulation.reputation_changed.connect(_hud.set_reputation)
+
+
+func _refresh_clock() -> void:
+	if _simulation.clock:
+		_hud.set_clock_text(_simulation.clock.time_string())
+
+
+func _on_incident_created(incident: Incident) -> void:
+	if _audio != null:
+		_audio.play("dispatch_beep")
+	if _toasts != null:
+		_toasts.push("Incoming call: %s" % incident.definition.title, "call", 5.0)
+	_refresh_hint()
+	_on_incident_changed(incident)
+
+
+func _on_incident_changed(incident: Incident) -> void:
+	if incident.danger >= 70.0 and not _alarmed.has(incident.id):
+		_alarmed[incident.id] = true
+		if _audio != null:
+			_audio.play("alarm_chime")
+	_incident_rows[incident.id] = _incident_row(incident)
+	_refresh_incidents()
+	if incident.id == _selected_incident_id:
+		_show_incident(incident)
+	_refresh_hint()
+
+
+func _on_incident_closed(incident: Incident, report: Dictionary) -> void:
+	_incident_rows.erase(incident.id)
+	_alarmed.erase(incident.id)
+	if _toasts != null:
+		if bool(report.get("success", false)):
+			var reward := 400.0 + float(report.get("score", 0)) * 5.0
+			_toasts.push("Resolved: %s  +$%d" % [incident.definition.title, roundi(reward)], "success", 5.0)
+		else:
+			_toasts.push("Call failed: %s" % incident.definition.title, "danger", 5.0)
+	if _selected_incident_id == incident.id:
+		_selected_incident_id = -1
+		_dialogue_incident_id = -1
+		_dispatch_panel.set_incident({})
+		_tactical_panel.set_incident({})
+		_tactical_panel.set_actions([])
+		_dialogue_panel.visible = false
+	_refresh_incidents()
+	_refresh_units()
+	_refresh_shift_goal()
+	_refresh_hint()
+	_update_touch_actions()
+
+
+func _on_unit_changed(_unit: Unit) -> void:
+	_refresh_units()
+
+
+func _on_incident_selected(id: int) -> void:
+	_selected_incident_id = id
+	_dialogue_incident_id = -1
+	if not _simulation.incidents.has(id):
+		return
+	var incident: Incident = _simulation.incidents[id]
+	_show_incident(incident)
+	_refresh_hint()
+	_update_touch_actions()
+
+
+func _show_incident(incident: Incident) -> void:
+	_dispatch_panel.set_incident({
+		"id": incident.id,
+		"title": incident.definition.title,
+		"severity": incident.severity,
+		"services": incident.definition.services,
+		"stage": incident.stage,
+	})
+	var available: Array = []
+	for unit_id in _simulation.available_units_for(incident.id):
+		if _simulation.units.has(unit_id):
+			var unit: Unit = _simulation.units[unit_id]
+			available.append({"id": unit.id, "name": unit.unit_name, "service": unit.service})
+	_dispatch_panel.set_available(available)
+	_tactical_panel.set_incident({
+		"id": incident.id,
+		"title": incident.definition.title,
+		"casualties": incident.casualties,
+		"water": int(incident.water_supply),
+	})
+	_tactical_panel.set_actions(_simulation.tactical_actions_for(incident.id))
+	if incident.dialogue != null and not incident.dialogue.is_finished() and _dialogue_incident_id != incident.id:
+		var choices: Array = incident.dialogue.choices()
+		_dialogue_panel.show_call(incident.dialogue.current_text(), choices)
+		_dialogue_panel.visible = true
+		_dialogue_incident_id = incident.id
+		if _audio != null:
+			_audio.play("radio_squelch")
+
+
+func _on_unit_selected(id: int) -> void:
+	_selected_unit_id = id
+	if _management_panel != null and _management_panel.visible:
+		_open_management()
+	_refresh_hint()
+	_update_touch_actions()
+
+
+func _on_money_changed(value: float) -> void:
+	_hud.set_money(roundi(value))
+	if _management_panel != null and _management_panel.visible:
+		_management_panel.set_money(roundi(value))
+
+
+func _toggle_management() -> void:
+	if _management_panel.visible:
+		_close_management()
+	else:
+		_open_management()
+
+
+func _open_management() -> void:
+	if _simulation.units.is_empty():
+		return
+	var unit: Unit = _simulation.units.get(_selected_unit_id)
+	if unit == null:
+		unit = _simulation.units.values()[0]
+	_management_unit_id = unit.id
+	_management_service = unit.service
+	_management_station_id = unit.station_id
+	_populate_management()
+	_management_panel.visible = true
+
+
+func _close_management() -> void:
+	_management_panel.visible = false
+
+
+func _populate_management() -> void:
+	if _management_panel == null or _simulation.units.is_empty():
+		return
+	var unit: Unit = _simulation.units.get(_management_unit_id)
+	if unit == null:
+		return
+	var station := _simulation.station_of_unit(unit.id)
+	var station_label := station.name if station != null else unit.service.capitalize()
+	_management_panel.set_money(roundi(_simulation.economy.money))
+	_management_panel.set_context("%s  -  %s" % [unit.unit_name, station_label])
+	_management_panel.set_candidates(_simulation.management_recruit_rows(_management_service))
+	_management_panel.set_equipment(_simulation.management_equipment_rows(unit.id))
+	_management_panel.set_training(_simulation.management_training_rows(unit.id))
+	_management_panel.set_specialists(_simulation.management_specialist_rows(_management_station_id))
+	_management_panel.refresh()
+
+
+func _on_management_purchase(category: String, id: String) -> void:
+	var result: Dictionary = {"ok": false, "message": "Unknown purchase"}
+	match category:
+		"recruit":
+			result = _simulation.hire_candidate(_management_service, int(id))
+		"equipment":
+			result = _simulation.purchase_equipment(_management_unit_id, id)
+		"training":
+			result = _simulation.train_unit(_management_unit_id, id)
+		"specialist":
+			result = _simulation.purchase_specialist(_management_station_id, id)
+	_populate_management()
+	_refresh_units()
+	if bool(result.get("ok", false)):
+		if _toasts != null:
+			_toasts.push("Purchase complete", "success", 3.0)
+	elif not str(result.get("message", "")).is_empty():
+		_management_panel.set_context(str(result["message"]))
+		if _toasts != null:
+			_toasts.push(str(result["message"]), "warning", 4.0)
+
+
+func _toggle_career() -> void:
+	if _career_panel == null:
+		return
+	if _career_panel.visible:
+		_close_career()
+		return
+	_populate_career_panel()
+	_career_panel.visible = true
+
+
+func _close_career() -> void:
+	if _career_panel != null:
+		_career_panel.visible = false
+
+
+func _populate_career_panel() -> void:
+	if _career_panel == null or _simulation.career == null or _simulation.economy == null:
+		return
+	_career_panel.set_career_summary({
+		"rank_title": _simulation.career.rank_title(),
+		"xp": _simulation.career.xp,
+		"next_rank_xp": _simulation.career.next_rank_xp(),
+		"money": roundi(_simulation.economy.money),
+	})
+	var stations: Array[Dictionary] = []
+	for station in _simulation.stations:
+		var cost := Simulation.STATION_EXPANSION_COST
+		var affordable := _simulation.economy.can_afford(float(cost))
+		stations.append({
+			"id": str(station.id),
+			"label": "%s expansion" % station.name,
+			"detail": "+1 crew seat for every unit based here",
+			"cost": cost,
+			"enabled": affordable,
+			"reason": "" if affordable else "Not enough money",
+			"service": station.service,
+		})
+	_career_panel.set_stations(stations)
+	var vehicles: Array[Dictionary] = []
+	for service in Simulation.SERVICES:
+		var unit_cost := int(Simulation.UNIT_PRICES[service])
+		var can_buy := _simulation.economy.can_afford(float(unit_cost))
+		vehicles.append({
+			"id": service,
+			"label": "New %s unit" % service,
+			"detail": "Adds a unit with a fresh crew and one open seat",
+			"cost": unit_cost,
+			"enabled": can_buy,
+			"reason": "" if can_buy else "Not enough money",
+			"service": service,
+		})
+	_career_panel.set_vehicles(vehicles)
+	var regions: Array[Dictionary] = []
+	_career_panel.set_regions(regions)
+	_career_panel.refresh()
+
+
+func _on_career_purchase(kind: String, id: String) -> void:
+	if _simulation.career == null or _simulation.economy == null:
+		return
+	var result: Dictionary = {"ok": false, "message": "Unknown purchase"}
+	match kind:
+		"station":
+			result = _simulation.expand_station(int(id))
+		"vehicle":
+			result = _simulation.purchase_unit(id)
+	_populate_career_panel()
+	_refresh_units()
+	if bool(result.get("ok", false)) or _career_panel == null:
+		return
+	var message := str(result.get("message", "")).strip_edges()
+	if message.is_empty():
+		return
+	_career_panel.set_career_summary({
+		"rank_title": message,
+		"xp": _simulation.career.xp,
+		"next_rank_xp": _simulation.career.next_rank_xp(),
+		"money": roundi(_simulation.economy.money),
+	})
+
+
+func _toggle_save_menu() -> void:
+	if _save_menu.visible:
+		_close_save_menu()
+		return
+	_refresh_save_slots()
+	_save_menu.set_mode("save")
+	_save_menu.visible = true
+
+
+func _close_save_menu() -> void:
+	_save_menu.visible = false
+
+
+func _refresh_save_slots() -> void:
+	var rows: Array[Dictionary] = []
+	for slot in _save_service.list_saves():
+		var info := _save_service.slot_metadata(slot)
+		var state: Dictionary = info.get("state", {})
+		var summary := "Day %d  %02d:%02d  $%d" % [
+			int(float(state.get("clock_minutes", 480.0)) / 1440.0) + 1,
+			int(fmod(float(state.get("clock_minutes", 480.0)), 1440.0) / 60.0),
+			int(fmod(float(state.get("clock_minutes", 480.0)), 60.0)),
+			int(state.get("money", 0)),
+		]
+		rows.append({"slot": slot, "saved_at": int(info.get("saved_at", 0)), "summary": summary})
+	_save_menu.set_slots(rows)
+
+
+func _on_save_requested(slot: String) -> void:
+	_save_service.save_world(_simulation.snapshot(), slot)
+	_refresh_save_slots()
+	if _toasts != null:
+		_toasts.push("Campaign saved to %s" % slot, "success", 3.0)
+
+
+func _on_load_requested(slot: String) -> void:
+	var state := _save_service.load_world(slot)
+	if state.is_empty():
+		return
+	_simulation.restore(state)
+	_refresh_shift_goal()
+	_refresh_units()
+	_hud.set_clock_text(_simulation.clock.time_string())
+	_on_money_changed(_simulation.economy.money)
+	_close_save_menu()
+	if _toasts != null:
+		_toasts.push("Campaign loaded from %s" % slot, "info", 3.0)
+	_refresh_hint()
+
+
+func _on_delete_requested(slot: String) -> void:
+	_save_service.delete_save(slot)
+	_refresh_save_slots()
+
+
+func _on_dispatch_requested(unit_ids: Array[int]) -> void:
+	if _selected_incident_id >= 0:
+		_simulation.dispatch_units(_selected_incident_id, unit_ids)
+		if _toasts != null and not unit_ids.is_empty():
+			_toasts.push("Unit dispatched", "info", 3.0)
+		_refresh_units()
+		_refresh_hint()
+		_update_touch_actions()
+
+
+func _on_patrol_requested(unit_id: int) -> void:
+	if not _simulation.units.has(unit_id):
+		return
+	if _simulation.unit_patrolling(unit_id):
+		_simulation.cancel_patrol(unit_id)
+	else:
+		_simulation.assign_patrol(unit_id)
+	_refresh_units()
+
+
+func _on_action_requested(action_id: String) -> void:
+	if _selected_incident_id < 0:
+		return
+	_simulation.perform_tactical_action(_selected_incident_id, action_id)
+	_refresh_units()
+	if _simulation.incidents.has(_selected_incident_id):
+		_show_incident(_simulation.incidents[_selected_incident_id])
+	else:
+		_selected_incident_id = -1
+		_tactical_panel.set_incident({})
+		_tactical_panel.set_actions([])
+
+
+func _update_unit_layer(delta: float) -> void:
+	if _unit_layer == null or _city_view == null or _city_view.camera == null:
+		return
+	var rows: Array[Dictionary] = []
+	for unit in _simulation.units.values():
+		rows.append({
+			"id": unit.id,
+			"position": unit.position,
+			"service": unit.service,
+			"state": unit.state,
+			"name": unit.unit_name,
+		})
+	_unit_layer.set_zoom_level(_city_view.camera.zoom_level())
+	_unit_layer.set_view_rect(_city_view.camera.visible_world_rect())
+	_unit_layer.set_units(rows)
+	_unit_layer.set_selected(_selected_unit_id)
+	_unit_layer.advance(delta)
+	if _day_night != null and _simulation.clock != null:
+		_day_night.set_view_rect(_city_view.camera.visible_world_rect())
+		_day_night.set_hour(_simulation.clock.total_minutes / 60.0)
+	if _traffic_layer != null:
+		_traffic_layer.set_traffic(_simulation.traffic)
+		_traffic_layer.set_view_rect(_city_view.camera.visible_world_rect())
+		_traffic_layer.advance(delta if _simulation.running else 0.0)
+	if _weather_layer != null and _simulation.traffic != null:
+		_weather_layer.set_weather(_simulation.traffic.weather, _simulation.traffic.weather_intensity)
+		_weather_layer.set_view_rect(_city_view.camera.visible_world_rect())
+		_weather_layer.advance(delta if _simulation.running else 0.0)
+
+
+func _on_dialogue_choice(index: int) -> void:
+	if _selected_incident_id < 0:
+		return
+	var node := _simulation.answer_call(_selected_incident_id, index)
+	if node.is_empty() or _is_dialogue_finished(_selected_incident_id):
+		_dialogue_panel.close_panel()
+		_dialogue_panel.visible = false
+	else:
+		_dialogue_panel.show_call(str(node.get("text", "")), node.get("choices", []))
+
+
+func _is_dialogue_finished(incident_id: int) -> bool:
+	if not _simulation.incidents.has(incident_id):
+		return true
+	var incident: Incident = _simulation.incidents[incident_id]
+	return incident.dialogue == null or incident.dialogue.is_finished()
+
+
+func _on_speed_changed(speed: float) -> void:
+	if _simulation.clock:
+		_simulation.clock.set_speed(speed)
+
+
+func _on_pause_toggled() -> void:
+	if _simulation.clock:
+		_simulation.clock.toggle_pause()
+
+
+func _refresh_incidents() -> void:
+	var rows: Array[Dictionary] = []
+	for row in _incident_rows.values():
+		rows.append(row)
+	_incident_panel.set_incidents(rows)
+
+
+func _refresh_units() -> void:
+	var rows: Array[Dictionary] = []
+	for unit in _simulation.units.values():
+		rows.append({
+			"id": unit.id,
+			"name": unit.unit_name,
+			"service": unit.service,
+			"state": unit.state,
+			"crew": "%d/%d" % [unit.crew, unit.crew_max],
+			"fatigue": unit.fatigue,
+		})
+	_unit_panel.set_units(rows)
+
+
+func _incident_row(incident: Incident) -> Dictionary:
+	return {
+		"id": incident.id,
+		"title": incident.definition.title,
+		"severity": incident.severity,
+		"district": _simulation.city.district_at(incident.position) if _simulation.city else "",
+		"elapsed": int(incident.elapsed_minutes),
+		"services": incident.definition.services,
+		"stage": incident.stage,
+		"casualties": incident.casualties,
+	}
+
+
+func _apply_layout() -> void:
+	var width := size.x
+	var mode := "wide"
+	if width < NARROW_WIDTH:
+		mode = "narrow"
+	elif width < WIDE_WIDTH:
+		mode = "medium"
+	_place_toasts(mode)
+	if mode == _layout_mode:
+		return
+	_layout_mode = mode
+	for panel in [_incident_panel, _unit_panel, _dispatch_panel, _tactical_panel]:
+		panel.layout_mode_for_width(width)
+	_hud.layout_mode_for_width(width)
+	_hq_button.visible = mode != "narrow"
+	_save_button.visible = mode != "narrow"
+	_career_button.visible = mode != "narrow"
+	if _touch_controls != null:
+		_touch_controls.set_touch_enabled(DisplayServer.is_touchscreen_available() or mode == "narrow")
+	if mode == "narrow":
+		_place_in_narrow_tabs()
+		if _touch_controls != null:
+			var tray := size.y * float(MobileLayout.panel_dock("phone_portrait")["tray_height_ratio"])
+			_touch_controls.set_bottom_margin(tray + 8.0)
+	else:
+		_place_in_columns(mode == "wide")
+		if _touch_controls != null:
+			_touch_controls.set_bottom_margin(16.0)
+
+
+func _apply_content_scale() -> void:
+	var window := get_window()
+	if window == null:
+		return
+	var factor := MobileLayout.content_scale_factor(Vector2(window.size))
+	if not is_equal_approx(window.content_scale_factor, factor):
+		window.content_scale_factor = factor
+
+
+func _on_map_tapped(world_position: Vector2) -> void:
+	if _city_view == null or _city_view.camera == null:
+		return
+	var zoom := maxf(_city_view.camera.zoom_level(), 0.0001)
+	var tolerance := 48.0 / zoom
+	var best_incident := -1
+	var best_distance := tolerance
+	for incident in _simulation.incidents.values():
+		var distance: float = incident.position.distance_to(world_position)
+		if distance < best_distance:
+			best_distance = distance
+			best_incident = incident.id
+	if best_incident >= 0:
+		_on_incident_selected(best_incident)
+		_incident_panel.select(best_incident)
+		return
+	var best_unit := -1
+	best_distance = tolerance
+	for unit in _simulation.units.values():
+		var distance: float = unit.position.distance_to(world_position)
+		if distance < best_distance:
+			best_distance = distance
+			best_unit = unit.id
+	if best_unit >= 0:
+		_on_unit_selected(best_unit)
+		_unit_panel.select(best_unit)
+
+
+func _on_touch_zoom(factor: float) -> void:
+	if _city_view != null and _city_view.camera != null:
+		_city_view.camera.zoom_at(size * 0.5, factor)
+
+
+func _on_touch_centre() -> void:
+	if _city_view == null or _city_view.camera == null:
+		return
+	if _selected_unit_id >= 0 and _simulation.units.has(_selected_unit_id):
+		_city_view.camera.centre_on(_simulation.units[_selected_unit_id].position)
+	elif _selected_incident_id >= 0 and _simulation.incidents.has(_selected_incident_id):
+		_city_view.camera.centre_on(_simulation.incidents[_selected_incident_id].position)
+	else:
+		_city_view.camera.fit_to_bounds()
+
+
+func _on_touch_pause() -> void:
+	_on_pause_toggled()
+	if _simulation.clock != null:
+		_touch_controls.set_paused(_simulation.clock.paused)
+
+
+func _on_touch_dispatch() -> void:
+	if _selected_incident_id >= 0 and _selected_unit_id >= 0:
+		var ids: Array[int] = [_selected_unit_id]
+		_on_dispatch_requested(ids)
+		_touch_controls.set_dispatch_available(false)
+
+
+func _update_touch_actions() -> void:
+	if _touch_controls != null:
+		_touch_controls.set_dispatch_available(_selected_incident_id >= 0 and _selected_unit_id >= 0)
+
+
+## One-line "what to do now" guidance for the HUD.
+func _refresh_hint() -> void:
+	var hint := ""
+	if not _simulation.running:
+		hint = "Press a speed button to start the shift"
+	elif _selected_incident_id >= 0 and _simulation.incidents.has(_selected_incident_id):
+		var incident: Incident = _simulation.incidents[_selected_incident_id]
+		if _selected_unit_id >= 0 and _simulation.units.has(_selected_unit_id):
+			hint = "Dispatch the unit - then use Tactical actions on scene"
+		elif incident.stage == "reported":
+			hint = "Pick a unit in Units, then press Dispatch"
+		else:
+			hint = "Use Tactical actions to resolve the call"
+	elif _selected_unit_id >= 0:
+		hint = "Select a call to dispatch this unit"
+	elif not _simulation.incidents.is_empty():
+		hint = "Tap a call on the map or in the Calls list"
+	else:
+		hint = "Quiet shift - patrols are covering the city"
+	_hud.set_hint(hint)
+
+
+func _place_toasts(mode: String) -> void:
+	if _toasts == null:
+		return
+	var toast_width := minf(ToastFeed.MAX_WIDTH, maxf(size.x - 24.0, 120.0))
+	var top := 64.0
+	if mode == "narrow" and _hud != null:
+		top = _hud.offset_bottom + 8.0
+	_toasts.offset_left = (size.x - toast_width) * 0.5
+	_toasts.offset_right = _toasts.offset_left + toast_width
+	_toasts.offset_top = top
+	_toasts.offset_bottom = top + 240.0
+
+
+func _place_in_columns(wide: bool) -> void:
+	if _narrow_tabs != null:
+		_narrow_tabs.visible = false
+	_wide_layer.visible = true
+	_left_column.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+	_left_column.offset_left = 8
+	_left_column.offset_top = 64
+	_left_column.offset_bottom = -8
+	_left_column.offset_right = 8 + (320.0 if wide else 280.0)
+	_right_column.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
+	_right_column.offset_left = -(360.0 if wide else 300.0)
+	_right_column.offset_right = -8
+	_right_column.offset_top = 64
+	_right_column.offset_bottom = -8
+	_place(_incident_panel, _left_column)
+	_place(_unit_panel, _right_column)
+	_place(_dispatch_panel, _right_column)
+	_place(_tactical_panel, _right_column)
+	_unit_panel.custom_minimum_size = Vector2(0, 180)
+	_tactical_panel.custom_minimum_size = Vector2(0, 180)
+
+
+func _place_in_narrow_tabs() -> void:
+	_wide_layer.visible = false
+	if _narrow_tabs == null:
+		_narrow_tabs = TabContainer.new()
+		add_child(_narrow_tabs)
+		move_child(_narrow_tabs, _dialogue_panel.get_index())
+		_style_mobile_tabs()
+	_narrow_tabs.visible = true
+	_narrow_tabs.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	var tray := size.y * float(MobileLayout.panel_dock("phone_portrait")["tray_height_ratio"])
+	_narrow_tabs.offset_top = -tray
+	_place(_incident_panel, _narrow_tabs)
+	_place(_unit_panel, _narrow_tabs)
+	_place(_dispatch_panel, _narrow_tabs)
+	_place(_tactical_panel, _narrow_tabs)
+	_place(_more_panel(), _narrow_tabs)
+
+
+## Large, thumb-friendly tabs for the phone tray.
+func _style_mobile_tabs() -> void:
+	_narrow_tabs.add_theme_font_size_override("font_size", 16)
+	var selected := UiTheme.box(UiTheme.PANEL_ALT, UiTheme.POLICE, 0)
+	selected.border_width_bottom = 3
+	_narrow_tabs.add_theme_stylebox_override("tab_selected", UiTheme.padded(selected, 12, 14))
+	_narrow_tabs.add_theme_stylebox_override("tab_unselected", UiTheme.padded(UiTheme.box(UiTheme.BACKGROUND), 12, 14))
+	_narrow_tabs.add_theme_stylebox_override("tab_hovered", UiTheme.padded(UiTheme.box(UiTheme.PANEL_HOVER), 12, 14))
+
+
+## Fifth tray tab with the secondary screens so nothing is unreachable on a phone.
+func _more_panel() -> VBoxContainer:
+	if _more_tab != null:
+		return _more_tab
+	_more_tab = VBoxContainer.new()
+	_more_tab.name = "More"
+	_more_tab.add_theme_constant_override("separation", 10)
+	var entries := [
+		["HEADQUARTERS", "Recruit, equip and train staff", _toggle_management],
+		["SAVES", "Save or load a campaign", _toggle_save_menu],
+		["CAREER", "Rank, stations and new vehicles", _toggle_career],
+	]
+	for entry in entries:
+		var button := Button.new()
+		button.text = str(entry[0])
+		button.tooltip_text = str(entry[1])
+		button.custom_minimum_size = Vector2(0, 56)
+		button.add_theme_font_size_override("font_size", 18)
+		UiTheme.style_primary_button(button)
+		button.pressed.connect(entry[2])
+		_more_tab.add_child(button)
+	return _more_tab
+
+
+
+func _place(panel: Control, parent: Control) -> void:
+	if panel.get_parent() == parent:
+		return
+	if panel.get_parent() != null:
+		panel.get_parent().remove_child(panel)
+	parent.add_child(panel)

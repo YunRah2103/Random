@@ -1,0 +1,138 @@
+extends RefCounted
+## Tests for touch-aware camera behaviour: anchoring, clamping and tap classification.
+
+
+func test_zoom_at_keeps_anchor() -> String:
+	var camera := MapCamera.new()
+	camera.setup(Rect2(0.0, 0.0, 2000.0, 1500.0), Vector2(800.0, 600.0))
+	var anchor := Vector2(240.0, 180.0)
+	var world_before := camera.screen_to_world(anchor)
+	camera.zoom_at(anchor, 1.8)
+	var world_after := camera.screen_to_world(anchor)
+	var result := ""
+	if not world_before.is_equal_approx(world_after):
+		result = "zoom_at moved the anchor: %s -> %s" % [world_before, world_after]
+	camera.free()
+	return result
+
+
+func test_zoom_limits() -> String:
+	var camera := MapCamera.new()
+	camera.setup(Rect2(0.0, 0.0, 2000.0, 1500.0), Vector2(800.0, 600.0))
+	camera.zoom_at(Vector2(400.0, 300.0), 100000.0)
+	var result := ""
+	if camera.zoom_level() > MapCamera.MAX_ZOOM + 0.001:
+		result = "zoom exceeded MAX_ZOOM"
+	elif camera.zoom_level() < camera.min_zoom() - 0.001:
+		result = "zoom fell below the fit level"
+	camera.free()
+	return result
+
+
+func test_pan_clamps_to_bounds() -> String:
+	var camera := MapCamera.new()
+	camera.setup(Rect2(0.0, 0.0, 2000.0, 1500.0), Vector2(800.0, 600.0))
+	camera.zoom_at(Vector2(400.0, 300.0), 2.0)
+	camera.pan(Vector2(100000.0, 100000.0))
+	var origin := camera.screen_to_world(Vector2.ZERO)
+	if origin.x > 0.01 or origin.y > 0.01:
+		camera.free()
+		return "pan should clamp at the left/top edge, got %s" % origin
+	camera.pan(Vector2(-100000.0, -100000.0))
+	var corner := camera.screen_to_world(camera.viewport_size)
+	camera.free()
+	if corner.x < 1999.99 or corner.y < 1499.99:
+		return "pan should clamp at the right/bottom edge, got %s" % corner
+	return ""
+
+
+func test_touch_classification() -> String:
+	if MapCamera.classify_touch(Vector2(10, 10), Vector2(14, 12), 0.1) != "tap":
+		return "a short still touch should be a tap"
+	if MapCamera.classify_touch(Vector2(10, 10), Vector2(11, 10), 0.8) != "long_press":
+		return "a long still touch should be a long press"
+	if MapCamera.classify_touch(Vector2(10, 10), Vector2(60, 10), 0.1) != "drag":
+		return "a moving touch should be a drag"
+	if MapCamera.classify_touch(Vector2(10, 10), Vector2(60, 10), 0.9) != "drag":
+		return "movement should win over duration"
+	return ""
+
+
+func test_touch_tap_emits_world_position() -> String:
+	var camera := MapCamera.new()
+	camera.setup(Rect2(0.0, 0.0, 2000.0, 1500.0), Vector2(800.0, 600.0))
+	var received: Array[Vector2] = []
+	camera.tapped.connect(func(position: Vector2) -> void: received.append(position))
+	var press := InputEventScreenTouch.new()
+	press.index = 0
+	press.pressed = true
+	press.position = Vector2(300.0, 200.0)
+	camera.handle_input(press)
+	var release := InputEventScreenTouch.new()
+	release.index = 0
+	release.pressed = false
+	release.position = Vector2(302.0, 201.0)
+	camera.handle_input(release)
+	var result := ""
+	if received.size() != 1:
+		result = "a tap should emit tapped once, got %d" % received.size()
+	elif not received[0].is_equal_approx(camera.screen_to_world(Vector2(302.0, 201.0))):
+		result = "tapped should report the world position of the release"
+	camera.free()
+	return result
+
+
+func test_touch_drag_does_not_tap() -> String:
+	var camera := MapCamera.new()
+	camera.setup(Rect2(0.0, 0.0, 2000.0, 1500.0), Vector2(800.0, 600.0))
+	var taps := 0
+	camera.tapped.connect(func(_position: Vector2) -> void: taps += 1)
+	var press := InputEventScreenTouch.new()
+	press.index = 0
+	press.pressed = true
+	press.position = Vector2(100.0, 100.0)
+	camera.handle_input(press)
+	var drag := InputEventScreenDrag.new()
+	drag.index = 0
+	drag.position = Vector2(260.0, 180.0)
+	drag.relative = Vector2(160.0, 80.0)
+	camera.handle_input(drag)
+	var release := InputEventScreenTouch.new()
+	release.index = 0
+	release.pressed = false
+	release.position = Vector2(260.0, 180.0)
+	camera.handle_input(release)
+	var result := ""
+	if taps != 0:
+		result = "a drag must not emit tapped"
+	camera.free()
+	return result
+
+
+func test_mouse_still_works() -> String:
+	var camera := MapCamera.new()
+	camera.setup(Rect2(0.0, 0.0, 2000.0, 1500.0), Vector2(800.0, 600.0))
+	var result := ""
+	var zoom_before := camera.zoom_level()
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	wheel.position = Vector2(400.0, 300.0)
+	if not camera.handle_input(wheel):
+		result = "wheel input should be handled"
+	elif camera.zoom_level() <= zoom_before:
+		result = "wheel up should zoom in"
+	if result.is_empty():
+		var press := InputEventMouseButton.new()
+		press.button_index = MOUSE_BUTTON_LEFT
+		press.pressed = true
+		press.position = Vector2(100.0, 100.0)
+		camera.handle_input(press)
+		var before := camera.position
+		var motion := InputEventMouseMotion.new()
+		motion.relative = Vector2(25.0, 15.0)
+		camera.handle_input(motion)
+		if camera.position == before:
+			result = "left-drag should pan"
+	camera.free()
+	return result
