@@ -27,6 +27,9 @@ var _save_service := SaveService.new()
 var _career_panel: CareerPanel
 var _career_button: Button
 var _tutorial: TutorialPanel
+var _touch_controls: TouchControls
+var _more_tab: VBoxContainer
+var _toasts: ToastFeed
 
 var _wide_layer: Control
 var _left_column: Control
@@ -56,6 +59,8 @@ func _ready() -> void:
 	_build_ui()
 	_connect_simulation()
 	resized.connect(_apply_layout)
+	_apply_content_scale()
+	get_window().size_changed.connect(_apply_content_scale)
 	_apply_layout()
 	_autostart = _has_autostart_arg()
 	_load_city()
@@ -75,6 +80,8 @@ func _process(delta: float) -> void:
 		_refresh_clock()
 		_update_siren()
 	_update_unit_layer(delta)
+	if _toasts != null:
+		_toasts.advance(delta)
 
 
 func _update_siren() -> void:
@@ -111,6 +118,8 @@ func _build_ui() -> void:
 		_unit_layer = UnitLayer.new()
 		_unit_layer.name = "UnitLayer"
 		_city_view.camera.add_child(_unit_layer)
+		_city_view.camera.tapped.connect(_on_map_tapped)
+		_city_view.camera.long_pressed.connect(_on_map_tapped)
 
 	_wide_layer = Control.new()
 	_wide_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -131,6 +140,18 @@ func _build_ui() -> void:
 	add_child(_hud)
 	_hud.speed_changed.connect(_on_speed_changed)
 	_hud.pause_toggled.connect(_on_pause_toggled)
+
+	_touch_controls = TouchControls.new()
+	add_child(_touch_controls)
+	_touch_controls.set_touch_enabled(DisplayServer.is_touchscreen_available())
+	_touch_controls.zoom_in.connect(_on_touch_zoom.bind(1.25))
+	_touch_controls.zoom_out.connect(_on_touch_zoom.bind(0.8))
+	_touch_controls.centre_requested.connect(_on_touch_centre)
+	_touch_controls.pause_toggled.connect(_on_touch_pause)
+	_touch_controls.dispatch_requested.connect(_on_touch_dispatch)
+
+	_toasts = ToastFeed.new()
+	add_child(_toasts)
 
 	_incident_panel = IncidentPanel.new()
 	_incident_panel.name = "Calls"
@@ -160,16 +181,8 @@ func _build_ui() -> void:
 	_management_panel.close_requested.connect(_close_management)
 	add_child(_management_panel)
 
-	_hq_button = Button.new()
-	_hq_button.text = "HQ"
-	_hq_button.tooltip_text = "Headquarters: recruitment, equipment, training and specialists"
-	_hq_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_hq_button.offset_left = -88
-	_hq_button.offset_top = 64
-	_hq_button.offset_right = -8
-	_hq_button.offset_bottom = 100
+	_hq_button = _hud.add_action_button("HQ", "Headquarters: recruitment, equipment, training and specialists")
 	_hq_button.pressed.connect(_toggle_management)
-	add_child(_hq_button)
 
 	_save_menu = SaveMenu.new()
 	_save_menu.visible = false
@@ -179,16 +192,8 @@ func _build_ui() -> void:
 	_save_menu.close_requested.connect(_close_save_menu)
 	add_child(_save_menu)
 
-	_save_button = Button.new()
-	_save_button.text = "SAVES"
-	_save_button.tooltip_text = "Save or load a campaign"
-	_save_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_save_button.offset_left = -88
-	_save_button.offset_top = 104
-	_save_button.offset_right = -8
-	_save_button.offset_bottom = 140
+	_save_button = _hud.add_action_button("SAVES", "Save or load a campaign")
 	_save_button.pressed.connect(_toggle_save_menu)
-	add_child(_save_button)
 
 	_career_panel = CareerPanel.new()
 	_career_panel.visible = false
@@ -196,16 +201,8 @@ func _build_ui() -> void:
 	_career_panel.close_requested.connect(_close_career)
 	add_child(_career_panel)
 
-	_career_button = Button.new()
-	_career_button.text = "CAREER"
-	_career_button.tooltip_text = "Career progression, station expansion and vehicle purchases"
-	_career_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_career_button.offset_left = -88
-	_career_button.offset_top = 144
-	_career_button.offset_right = -8
-	_career_button.offset_bottom = 180
+	_career_button = _hud.add_action_button("CAREER", "Career progression, station expansion and vehicle purchases")
 	_career_button.pressed.connect(_toggle_career)
-	add_child(_career_button)
 
 	_tutorial = TutorialPanel.new()
 	add_child(_tutorial)
@@ -232,6 +229,7 @@ func _on_city_loaded(city: CityMapData) -> void:
 		return
 	_refresh_incidents()
 	_refresh_units()
+	_refresh_hint()
 	if _autostart:
 		_on_start_requested("career", "normal")
 	else:
@@ -294,9 +292,13 @@ func _start_shift(mode: String, difficulty: String) -> void:
 	_simulation.start()
 	if _audio != null:
 		_audio.play("city_ambience")
+	if _toasts != null:
+		_toasts.push("Shift started - keep the city safe", "success", 4.0)
 	_refresh_shift_goal()
 	_refresh_incidents()
 	_refresh_units()
+	_refresh_hint()
+	_update_touch_actions()
 	if _menu != null:
 		_menu.queue_free()
 		_menu = null
@@ -335,6 +337,9 @@ func _refresh_clock() -> void:
 func _on_incident_created(incident: Incident) -> void:
 	if _audio != null:
 		_audio.play("dispatch_beep")
+	if _toasts != null:
+		_toasts.push("Incoming call: %s" % incident.definition.title, "call", 5.0)
+	_refresh_hint()
 	_on_incident_changed(incident)
 
 
@@ -347,11 +352,18 @@ func _on_incident_changed(incident: Incident) -> void:
 	_refresh_incidents()
 	if incident.id == _selected_incident_id:
 		_show_incident(incident)
+	_refresh_hint()
 
 
-func _on_incident_closed(incident: Incident, _report: Dictionary) -> void:
+func _on_incident_closed(incident: Incident, report: Dictionary) -> void:
 	_incident_rows.erase(incident.id)
 	_alarmed.erase(incident.id)
+	if _toasts != null:
+		if bool(report.get("success", false)):
+			var reward := 400.0 + float(report.get("score", 0)) * 5.0
+			_toasts.push("Resolved: %s  +$%d" % [incident.definition.title, roundi(reward)], "success", 5.0)
+		else:
+			_toasts.push("Call failed: %s" % incident.definition.title, "danger", 5.0)
 	if _selected_incident_id == incident.id:
 		_selected_incident_id = -1
 		_dialogue_incident_id = -1
@@ -362,6 +374,8 @@ func _on_incident_closed(incident: Incident, _report: Dictionary) -> void:
 	_refresh_incidents()
 	_refresh_units()
 	_refresh_shift_goal()
+	_refresh_hint()
+	_update_touch_actions()
 
 
 func _on_unit_changed(_unit: Unit) -> void:
@@ -375,6 +389,8 @@ func _on_incident_selected(id: int) -> void:
 		return
 	var incident: Incident = _simulation.incidents[id]
 	_show_incident(incident)
+	_refresh_hint()
+	_update_touch_actions()
 
 
 func _show_incident(incident: Incident) -> void:
@@ -411,6 +427,8 @@ func _on_unit_selected(id: int) -> void:
 	_selected_unit_id = id
 	if _management_panel != null and _management_panel.visible:
 		_open_management()
+	_refresh_hint()
+	_update_touch_actions()
 
 
 func _on_money_changed(value: float) -> void:
@@ -473,8 +491,13 @@ func _on_management_purchase(category: String, id: String) -> void:
 			result = _simulation.purchase_specialist(_management_station_id, id)
 	_populate_management()
 	_refresh_units()
-	if not bool(result.get("ok", false)) and not str(result.get("message", "")).is_empty():
+	if bool(result.get("ok", false)):
+		if _toasts != null:
+			_toasts.push("Purchase complete", "success", 3.0)
+	elif not str(result.get("message", "")).is_empty():
 		_management_panel.set_context(str(result["message"]))
+		if _toasts != null:
+			_toasts.push(str(result["message"]), "warning", 4.0)
 
 
 func _toggle_career() -> void:
@@ -589,6 +612,8 @@ func _refresh_save_slots() -> void:
 func _on_save_requested(slot: String) -> void:
 	_save_service.save_world(_simulation.snapshot(), slot)
 	_refresh_save_slots()
+	if _toasts != null:
+		_toasts.push("Campaign saved to %s" % slot, "success", 3.0)
 
 
 func _on_load_requested(slot: String) -> void:
@@ -601,6 +626,9 @@ func _on_load_requested(slot: String) -> void:
 	_hud.set_clock_text(_simulation.clock.time_string())
 	_on_money_changed(_simulation.economy.money)
 	_close_save_menu()
+	if _toasts != null:
+		_toasts.push("Campaign loaded from %s" % slot, "info", 3.0)
+	_refresh_hint()
 
 
 func _on_delete_requested(slot: String) -> void:
@@ -611,7 +639,11 @@ func _on_delete_requested(slot: String) -> void:
 func _on_dispatch_requested(unit_ids: Array[int]) -> void:
 	if _selected_incident_id >= 0:
 		_simulation.dispatch_units(_selected_incident_id, unit_ids)
+		if _toasts != null and not unit_ids.is_empty():
+			_toasts.push("Unit dispatched", "info", 3.0)
 		_refresh_units()
+		_refresh_hint()
+		_update_touch_actions()
 
 
 func _on_patrol_requested(unit_id: int) -> void:
@@ -736,16 +768,133 @@ func _apply_layout() -> void:
 		mode = "narrow"
 	elif width < WIDE_WIDTH:
 		mode = "medium"
+	_place_toasts(mode)
 	if mode == _layout_mode:
 		return
 	_layout_mode = mode
-	for panel in [_incident_panel, _unit_panel, _dispatch_panel]:
+	for panel in [_incident_panel, _unit_panel, _dispatch_panel, _tactical_panel]:
 		panel.layout_mode_for_width(width)
 	_hud.layout_mode_for_width(width)
+	_hq_button.visible = mode != "narrow"
+	_save_button.visible = mode != "narrow"
+	_career_button.visible = mode != "narrow"
+	if _touch_controls != null:
+		_touch_controls.set_touch_enabled(DisplayServer.is_touchscreen_available() or mode == "narrow")
 	if mode == "narrow":
 		_place_in_narrow_tabs()
+		if _touch_controls != null:
+			var tray := size.y * float(MobileLayout.panel_dock("phone_portrait")["tray_height_ratio"])
+			_touch_controls.set_bottom_margin(tray + 8.0)
 	else:
 		_place_in_columns(mode == "wide")
+		if _touch_controls != null:
+			_touch_controls.set_bottom_margin(16.0)
+
+
+func _apply_content_scale() -> void:
+	var window := get_window()
+	if window == null:
+		return
+	var factor := MobileLayout.content_scale_factor(Vector2(window.size))
+	if not is_equal_approx(window.content_scale_factor, factor):
+		window.content_scale_factor = factor
+
+
+func _on_map_tapped(world_position: Vector2) -> void:
+	if _city_view == null or _city_view.camera == null:
+		return
+	var zoom := maxf(_city_view.camera.zoom_level(), 0.0001)
+	var tolerance := 48.0 / zoom
+	var best_incident := -1
+	var best_distance := tolerance
+	for incident in _simulation.incidents.values():
+		var distance: float = incident.position.distance_to(world_position)
+		if distance < best_distance:
+			best_distance = distance
+			best_incident = incident.id
+	if best_incident >= 0:
+		_on_incident_selected(best_incident)
+		_incident_panel.select(best_incident)
+		return
+	var best_unit := -1
+	best_distance = tolerance
+	for unit in _simulation.units.values():
+		var distance: float = unit.position.distance_to(world_position)
+		if distance < best_distance:
+			best_distance = distance
+			best_unit = unit.id
+	if best_unit >= 0:
+		_on_unit_selected(best_unit)
+		_unit_panel.select(best_unit)
+
+
+func _on_touch_zoom(factor: float) -> void:
+	if _city_view != null and _city_view.camera != null:
+		_city_view.camera.zoom_at(size * 0.5, factor)
+
+
+func _on_touch_centre() -> void:
+	if _city_view == null or _city_view.camera == null:
+		return
+	if _selected_unit_id >= 0 and _simulation.units.has(_selected_unit_id):
+		_city_view.camera.centre_on(_simulation.units[_selected_unit_id].position)
+	elif _selected_incident_id >= 0 and _simulation.incidents.has(_selected_incident_id):
+		_city_view.camera.centre_on(_simulation.incidents[_selected_incident_id].position)
+	else:
+		_city_view.camera.fit_to_bounds()
+
+
+func _on_touch_pause() -> void:
+	_on_pause_toggled()
+	if _simulation.clock != null:
+		_touch_controls.set_paused(_simulation.clock.paused)
+
+
+func _on_touch_dispatch() -> void:
+	if _selected_incident_id >= 0 and _selected_unit_id >= 0:
+		var ids: Array[int] = [_selected_unit_id]
+		_on_dispatch_requested(ids)
+		_touch_controls.set_dispatch_available(false)
+
+
+func _update_touch_actions() -> void:
+	if _touch_controls != null:
+		_touch_controls.set_dispatch_available(_selected_incident_id >= 0 and _selected_unit_id >= 0)
+
+
+## One-line "what to do now" guidance for the HUD.
+func _refresh_hint() -> void:
+	var hint := ""
+	if not _simulation.running:
+		hint = "Press a speed button to start the shift"
+	elif _selected_incident_id >= 0 and _simulation.incidents.has(_selected_incident_id):
+		var incident: Incident = _simulation.incidents[_selected_incident_id]
+		if _selected_unit_id >= 0 and _simulation.units.has(_selected_unit_id):
+			hint = "Dispatch the unit - then use Tactical actions on scene"
+		elif incident.stage == "reported":
+			hint = "Pick a unit in Units, then press Dispatch"
+		else:
+			hint = "Use Tactical actions to resolve the call"
+	elif _selected_unit_id >= 0:
+		hint = "Select a call to dispatch this unit"
+	elif not _simulation.incidents.is_empty():
+		hint = "Tap a call on the map or in the Calls list"
+	else:
+		hint = "Quiet shift - patrols are covering the city"
+	_hud.set_hint(hint)
+
+
+func _place_toasts(mode: String) -> void:
+	if _toasts == null:
+		return
+	var toast_width := minf(ToastFeed.MAX_WIDTH, maxf(size.x - 24.0, 120.0))
+	var top := 64.0
+	if mode == "narrow" and _hud != null:
+		top = _hud.offset_bottom + 8.0
+	_toasts.offset_left = (size.x - toast_width) * 0.5
+	_toasts.offset_right = _toasts.offset_left + toast_width
+	_toasts.offset_top = top
+	_toasts.offset_bottom = top + 240.0
 
 
 func _place_in_columns(wide: bool) -> void:
@@ -776,13 +925,51 @@ func _place_in_narrow_tabs() -> void:
 		_narrow_tabs = TabContainer.new()
 		add_child(_narrow_tabs)
 		move_child(_narrow_tabs, _dialogue_panel.get_index())
+		_style_mobile_tabs()
 	_narrow_tabs.visible = true
 	_narrow_tabs.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_narrow_tabs.offset_top = -size.y * 0.45
+	var tray := size.y * float(MobileLayout.panel_dock("phone_portrait")["tray_height_ratio"])
+	_narrow_tabs.offset_top = -tray
 	_place(_incident_panel, _narrow_tabs)
 	_place(_unit_panel, _narrow_tabs)
 	_place(_dispatch_panel, _narrow_tabs)
 	_place(_tactical_panel, _narrow_tabs)
+	_place(_more_panel(), _narrow_tabs)
+
+
+## Large, thumb-friendly tabs for the phone tray.
+func _style_mobile_tabs() -> void:
+	_narrow_tabs.add_theme_font_size_override("font_size", 16)
+	var selected := UiTheme.box(UiTheme.PANEL_ALT, UiTheme.POLICE, 0)
+	selected.border_width_bottom = 3
+	_narrow_tabs.add_theme_stylebox_override("tab_selected", UiTheme.padded(selected, 12, 14))
+	_narrow_tabs.add_theme_stylebox_override("tab_unselected", UiTheme.padded(UiTheme.box(UiTheme.BACKGROUND), 12, 14))
+	_narrow_tabs.add_theme_stylebox_override("tab_hovered", UiTheme.padded(UiTheme.box(UiTheme.PANEL_HOVER), 12, 14))
+
+
+## Fifth tray tab with the secondary screens so nothing is unreachable on a phone.
+func _more_panel() -> VBoxContainer:
+	if _more_tab != null:
+		return _more_tab
+	_more_tab = VBoxContainer.new()
+	_more_tab.name = "More"
+	_more_tab.add_theme_constant_override("separation", 10)
+	var entries := [
+		["HEADQUARTERS", "Recruit, equip and train staff", _toggle_management],
+		["SAVES", "Save or load a campaign", _toggle_save_menu],
+		["CAREER", "Rank, stations and new vehicles", _toggle_career],
+	]
+	for entry in entries:
+		var button := Button.new()
+		button.text = str(entry[0])
+		button.tooltip_text = str(entry[1])
+		button.custom_minimum_size = Vector2(0, 56)
+		button.add_theme_font_size_override("font_size", 18)
+		UiTheme.style_primary_button(button)
+		button.pressed.connect(entry[2])
+		_more_tab.add_child(button)
+	return _more_tab
+
 
 
 func _place(panel: Control, parent: Control) -> void:

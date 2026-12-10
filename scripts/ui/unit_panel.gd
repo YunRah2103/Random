@@ -189,7 +189,7 @@ func _make_row(row: Dictionary) -> Button:
 	var fatigue_text := "FATIGUE %d%%" % roundi(fatigue)
 	if is_narrow():
 		fatigue_text = "FAT %d%%" % roundi(fatigue)
-	var fatigue_label := _label(fatigue_text, 9, fatigue_color)
+	var fatigue_label := _label(fatigue_text, 11 if is_narrow() else 9, fatigue_color)
 	fatigue_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	right.add_child(fatigue_label)
 
@@ -251,7 +251,7 @@ func _on_filter_toggled(pressed: bool, filter_id: String) -> void:
 
 
 func _on_layout_mode_changed(mode: String) -> void:
-	var font_size := 9 if mode == "narrow" else UiTheme.FONT_SIZE_XS
+	var font_size := 11 if mode == "narrow" else UiTheme.FONT_SIZE_XS
 	for entry in FILTERS:
 		var filter_id := str(entry.get("id", "all"))
 		var button: Button = _filter_buttons.get(filter_id)
@@ -262,20 +262,18 @@ func _on_layout_mode_changed(mode: String) -> void:
 
 
 func _row_height() -> float:
-	if is_narrow():
-		return 48.0
 	return 56.0
 
 
 func _name_size() -> int:
 	if is_narrow():
-		return 11
+		return 14
 	return UiTheme.FONT_SIZE_MD - 1
 
 
 func _meta_size() -> int:
 	if is_narrow():
-		return 9
+		return 11
 	return UiTheme.FONT_SIZE_XS + 1
 
 

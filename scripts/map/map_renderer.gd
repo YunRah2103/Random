@@ -14,15 +14,15 @@ extends Node2D
 ## Width in metres and colour per road class. The lookup falls back to
 ## "residential" for unknown classes so OSM data can never break rendering.
 const ROAD_STYLES: Dictionary = {
-	"motorway": {"color": Color(0.91, 0.51, 0.23), "width": 24.0},
-	"trunk": {"color": Color(0.91, 0.59, 0.29), "width": 21.0},
-	"primary": {"color": Color(0.91, 0.70, 0.36), "width": 17.0},
-	"secondary": {"color": Color(0.85, 0.69, 0.42), "width": 14.0},
-	"tertiary": {"color": Color(0.79, 0.71, 0.47), "width": 11.5},
-	"residential": {"color": Color(0.56, 0.61, 0.70), "width": 8.0},
-	"unclassified": {"color": Color(0.52, 0.57, 0.66), "width": 9.0},
-	"living_street": {"color": Color(0.50, 0.63, 0.54), "width": 6.5},
-	"service": {"color": Color(0.37, 0.42, 0.50), "width": 4.5},
+	"motorway": {"color": Color(0.98, 0.64, 0.32), "width": 26.0},
+	"trunk": {"color": Color(0.95, 0.69, 0.38), "width": 22.0},
+	"primary": {"color": Color(0.92, 0.76, 0.46), "width": 18.0},
+	"secondary": {"color": Color(0.84, 0.73, 0.55), "width": 14.5},
+	"tertiary": {"color": Color(0.76, 0.72, 0.60), "width": 11.5},
+	"residential": {"color": Color(0.50, 0.56, 0.67), "width": 7.5},
+	"unclassified": {"color": Color(0.46, 0.52, 0.62), "width": 8.5},
+	"living_street": {"color": Color(0.42, 0.58, 0.50), "width": 6.0},
+	"service": {"color": Color(0.30, 0.35, 0.43), "width": 3.6},
 }
 const DEFAULT_ROAD_CLASS := "residential"
 const MAJOR_ROAD_CLASSES: Array[String] = ["motorway", "trunk", "primary", "secondary", "tertiary"]
@@ -42,18 +42,20 @@ const MAX_QUALITY := 2
 const CASING_EXTRA_WIDTH := 3.0
 
 const BACKGROUND_COLOR := Color(0.035, 0.045, 0.065)
-const CASING_COLOR := Color(0.012, 0.016, 0.026)
-const BUILDING_FLAT_COLOR := Color(0.095, 0.11, 0.15)
-const BUILDING_OUTLINE_COLOR := Color(0.16, 0.18, 0.24)
+const CASING_COLOR := Color(0.010, 0.014, 0.022)
+const BUILDING_FLAT_COLOR := Color(0.120, 0.140, 0.190)
+const BUILDING_OUTLINE_COLOR := Color(0.220, 0.260, 0.340)
 const BUILDING_PALETTE: Array[Color] = [
-	Color(0.100, 0.118, 0.160),
-	Color(0.110, 0.130, 0.175),
-	Color(0.120, 0.140, 0.190),
-	Color(0.090, 0.106, 0.145),
+	Color(0.125, 0.145, 0.195),
+	Color(0.140, 0.160, 0.210),
+	Color(0.150, 0.170, 0.225),
+	Color(0.115, 0.135, 0.180),
 ]
-const LABEL_COLOR := Color(0.72, 0.78, 0.90, 0.40)
-const LABEL_SHADOW_COLOR := Color(0.01, 0.015, 0.03, 0.75)
+const LABEL_COLOR := Color(0.78, 0.84, 0.95, 0.55)
+const LABEL_SHADOW_COLOR := Color(0.01, 0.015, 0.03, 0.85)
 const LABEL_FONT_SIZE := 36
+## Screen-space label height kept constant while zooming (world size adapts).
+const LABEL_SCREEN_PIXELS := 13.0
 
 ## World rectangle currently visible; fed by CityView from the camera.
 var _view_rect := Rect2(-100000.0, -100000.0, 200000.0, 200000.0)
@@ -188,30 +190,40 @@ func _draw_district_labels(view: Rect2) -> void:
 	var font := ThemeDB.fallback_font
 	if font == null:
 		return
+	var font_size := _label_font_size()
 	for district in _city.districts:
 		var center: Vector2 = district["center"]
 		if not view.has_point(center):
 			continue
-		var text := str(district["name"])
-		var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FONT_SIZE)
+		var text := str(district["name"]).to_upper()
+		var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 		var origin := center - Vector2(text_size.x * 0.5, 0.0)
-		if _quality >= 2:
-			draw_string(
-				font,
-				origin + Vector2(1.5, 1.5),
-				text,
-				HORIZONTAL_ALIGNMENT_LEFT,
-				-1,
-				LABEL_FONT_SIZE,
-				LABEL_SHADOW_COLOR
-			)
-		draw_string(font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FONT_SIZE, LABEL_COLOR)
+		var halo := maxf(font_size * 0.06, 1.5)
+		draw_string(
+			font,
+			origin + Vector2(halo, halo),
+			text,
+			HORIZONTAL_ALIGNMENT_LEFT,
+			-1,
+			font_size,
+			LABEL_SHADOW_COLOR
+		)
+		draw_string(font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, LABEL_COLOR)
+
+
+## Keeps district labels at a readable screen size at every zoom level by
+## converting the constant screen-space height into world metres.
+func _label_font_size() -> int:
+	var zoom := 1.0
+	var camera := get_parent() as MapCamera
+	if camera != null:
+		zoom = maxf(camera.zoom_level(), 0.0001)
+	return clampi(roundi(LABEL_SCREEN_PIXELS / zoom), 20, 240)
 
 
 func _request_redraw() -> void:
 	if is_inside_tree():
 		queue_redraw()
-
 
 static func _polyline_bounds(points: PackedVector2Array) -> Rect2:
 	if points.is_empty():

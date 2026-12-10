@@ -19,6 +19,7 @@ var _money_label: Label
 var _reputation_label: Label
 var _goal_label: Label
 var _goal_bar: ProgressBar
+var _hint_label: Label
 var _reputation_block: VBoxContainer
 var _goal_block: VBoxContainer
 var _separators: Array[ColorRect] = []
@@ -94,7 +95,11 @@ func _build_ui() -> void:
 	_goal_block.add_child(_goal_bar)
 	_status_row.add_child(_goal_block)
 
-	_status_row.add_child(_spacer())
+	_hint_label = _label("", UiTheme.FONT_SIZE_SM, UiTheme.MUTED)
+	_hint_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_hint_label.clip_text = true
+	_hint_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status_row.add_child(_hint_label)
 
 	_speed_row = HBoxContainer.new()
 	_speed_row.alignment = BoxContainer.ALIGNMENT_END
@@ -147,7 +152,7 @@ func _add_separator() -> void:
 
 func _on_layout_mode_changed(mode: String) -> void:
 	_reputation_block.visible = mode == "wide"
-	_goal_block.visible = mode != "narrow"
+	_goal_block.visible = true
 
 	for index in _separators.size():
 		var show_line := index == 0
@@ -165,8 +170,8 @@ func _on_layout_mode_changed(mode: String) -> void:
 		value_size = UiTheme.FONT_SIZE_MD + 2
 		goal_width = 120.0
 	elif mode == "narrow":
-		clock_size = UiTheme.FONT_SIZE_MD + 1
-		value_size = UiTheme.FONT_SIZE_MD + 1
+		clock_size = 16
+		value_size = 16
 		goal_width = 100.0
 	_clock_label.add_theme_font_size_override("font_size", clock_size)
 	_money_label.add_theme_font_size_override("font_size", value_size)
@@ -176,11 +181,19 @@ func _on_layout_mode_changed(mode: String) -> void:
 	if mode == "narrow":
 		if _speed_buttons.get_parent() != _speed_row:
 			_speed_buttons.reparent(_speed_row, false)
+		if _hint_label.get_parent() != _speed_row:
+			_hint_label.reparent(_speed_row, false)
+		_speed_row.move_child(_hint_label, 0)
+		_hint_label.add_theme_font_size_override("font_size", 13)
 		_speed_row.visible = true
 		_set_bar_height(BAR_HEIGHT_STACKED)
 	else:
 		if _speed_buttons.get_parent() != _status_row:
 			_speed_buttons.reparent(_status_row, false)
+		if _hint_label.get_parent() != _status_row:
+			_hint_label.reparent(_status_row, false)
+		_status_row.move_child(_hint_label, _goal_block.get_index() + 1)
+		_hint_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SM)
 		_speed_row.visible = false
 		_set_bar_height(BAR_HEIGHT)
 
@@ -220,6 +233,19 @@ func current_speed() -> float:
 	return _speed
 
 
+## Appends a compact action button (HQ, Saves, Career) to the status row.
+func add_action_button(text: String, tooltip: String) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.tooltip_text = tooltip
+	button.focus_mode = Control.FOCUS_ALL
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.custom_minimum_size = Vector2(0.0, MIN_TOUCH_SIZE)
+	button.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SM)
+	_status_row.add_child(button)
+	return button
+
+
 func is_paused() -> bool:
 	return _paused
 
@@ -251,6 +277,12 @@ func set_shift_goal(text: String, progress: float) -> void:
 	if ratio > 1.0:
 		ratio /= 100.0
 	_goal_bar.value = clampf(ratio, 0.0, 1.0) * 100.0
+
+
+## One-line contextual guidance shown next to the goal.
+func set_hint(text: String) -> void:
+	if _hint_label != null:
+		_hint_label.text = text
 
 
 static func format_money(value: int) -> String:

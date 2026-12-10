@@ -29,27 +29,27 @@ const ROAD_DRAW_ORDER: Array[String] = [
 
 ## Width in metres and colour per road class. Mirrors MapRenderer.ROAD_STYLES.
 const ROAD_STYLES: Dictionary = {
-	"motorway": {"color": Color(0.91, 0.51, 0.23), "width": 24.0},
-	"trunk": {"color": Color(0.91, 0.59, 0.29), "width": 21.0},
-	"primary": {"color": Color(0.91, 0.70, 0.36), "width": 17.0},
-	"secondary": {"color": Color(0.85, 0.69, 0.42), "width": 14.0},
-	"tertiary": {"color": Color(0.79, 0.71, 0.47), "width": 11.5},
-	"residential": {"color": Color(0.56, 0.61, 0.70), "width": 8.0},
-	"unclassified": {"color": Color(0.52, 0.57, 0.66), "width": 9.0},
-	"living_street": {"color": Color(0.50, 0.63, 0.54), "width": 6.5},
-	"service": {"color": Color(0.37, 0.42, 0.50), "width": 4.5},
+	"motorway": {"color": Color(0.98, 0.64, 0.32), "width": 26.0},
+	"trunk": {"color": Color(0.95, 0.69, 0.38), "width": 22.0},
+	"primary": {"color": Color(0.92, 0.76, 0.46), "width": 18.0},
+	"secondary": {"color": Color(0.84, 0.73, 0.55), "width": 14.5},
+	"tertiary": {"color": Color(0.76, 0.72, 0.60), "width": 11.5},
+	"residential": {"color": Color(0.50, 0.56, 0.67), "width": 7.5},
+	"unclassified": {"color": Color(0.46, 0.52, 0.62), "width": 8.5},
+	"living_street": {"color": Color(0.42, 0.58, 0.50), "width": 6.0},
+	"service": {"color": Color(0.30, 0.35, 0.43), "width": 3.6},
 }
 
-const CASING_COLOR := Color(0.012, 0.016, 0.026)
+const CASING_COLOR := Color(0.010, 0.014, 0.022)
 const CASING_EXTRA_WIDTH := 3.0
 
-const BUILDING_FLAT_COLOR := Color(0.095, 0.11, 0.15)
-const BUILDING_OUTLINE_COLOR := Color(0.16, 0.18, 0.24)
+const BUILDING_FLAT_COLOR := Color(0.120, 0.140, 0.190)
+const BUILDING_OUTLINE_COLOR := Color(0.220, 0.260, 0.340)
 const BUILDING_PALETTE: Array[Color] = [
-	Color(0.100, 0.118, 0.160),
-	Color(0.110, 0.130, 0.175),
-	Color(0.120, 0.140, 0.190),
-	Color(0.090, 0.106, 0.145),
+	Color(0.125, 0.145, 0.195),
+	Color(0.140, 0.160, 0.210),
+	Color(0.150, 0.170, 0.225),
+	Color(0.115, 0.135, 0.180),
 ]
 const BUILDING_OUTLINE_WIDTH := 1.0
 

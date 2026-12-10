@@ -20,11 +20,11 @@ const AMBULANCE := Color(61.0 / 255.0, 220.0 / 255.0, 151.0 / 255.0) # #3ddc97
 const WARNING := Color(255.0 / 255.0, 200.0 / 255.0, 87.0 / 255.0) # #ffc857
 const DANGER := Color(255.0 / 255.0, 77.0 / 255.0, 94.0 / 255.0) # #ff4d5e
 
-const FONT_SIZE_XS := 10
-const FONT_SIZE_SM := 12
-const FONT_SIZE_MD := 14
-const FONT_SIZE_LG := 18
-const FONT_SIZE_XL := 22
+const FONT_SIZE_XS := 11
+const FONT_SIZE_SM := 13
+const FONT_SIZE_MD := 15
+const FONT_SIZE_LG := 20
+const FONT_SIZE_XL := 24
 
 const SPACE_XS := 2
 const SPACE_SM := 4

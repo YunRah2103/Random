@@ -184,20 +184,16 @@ func _on_layout_mode_changed(_mode: String) -> void:
 
 
 func _row_height() -> float:
-	if is_narrow():
-		return 50.0
 	return 56.0
 
 
 func _title_size() -> int:
-	if is_narrow():
-		return UiTheme.FONT_SIZE_SM
 	return UiTheme.FONT_SIZE_MD
 
 
 func _meta_size() -> int:
 	if is_narrow():
-		return 9
+		return 11
 	return UiTheme.FONT_SIZE_XS + 1
 
 

@@ -14,12 +14,20 @@ extends Node2D
 ## [constant MAX_ZOOM].
 
 signal view_changed
+## Emitted when a finger taps the map (short press, no drag), in world metres.
+signal tapped(world_position: Vector2)
+## Emitted when a finger presses and holds without moving, in world metres.
+signal long_pressed(world_position: Vector2)
 
 const MIN_ZOOM := 0.02
 const MAX_ZOOM := 8.0
 const WHEEL_STEP := 1.12
 const DRAG_BUTTON := MOUSE_BUTTON_LEFT
 const TOUCH_PAN_GESTURE_SCALE := 12.0
+## Movement (in pixels) beyond which a touch is a drag rather than a tap.
+const TAP_SLOP := 18.0
+## Seconds a stationary touch must last to count as a long press.
+const LONG_PRESS_SECONDS := 0.5
 
 var bounds: Rect2 = Rect2(0.0, 0.0, 1000.0, 1000.0)
 var viewport_size: Vector2 = Vector2(1280.0, 720.0)
@@ -28,6 +36,9 @@ var _zoom := 0.5
 var _auto_fit := true
 var _mouse_dragging := false
 var _touches: Dictionary = {}
+var _touch_start: Dictionary = {}
+var _touch_moved: Dictionary = {}
+var _touch_events_seen := false
 var _pinch_distance := 0.0
 var _pinch_center := Vector2.ZERO
 
@@ -93,6 +104,14 @@ func pan(screen_delta: Vector2) -> void:
 	view_changed.emit()
 
 
+## Centres the view on a world position, keeping the current zoom.
+func centre_on(world_position: Vector2) -> void:
+	_auto_fit = false
+	position = viewport_size * 0.5 - world_position * _zoom
+	_clamp_position()
+	view_changed.emit()
+
+
 func world_to_screen(world: Vector2) -> Vector2:
 	return world * _zoom + position
 
@@ -122,6 +141,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## Processes one input event. Returns true when the event changed the view.
 func handle_input(event: InputEvent) -> bool:
+	# On touch devices Godot also emits emulated mouse events; handling both
+	# would pan twice per finger. Prefer the real touch stream once one arrives.
+	if (event is InputEventMouseButton or event is InputEventMouseMotion) and _touch_events_seen:
+		return false
 	var handled := false
 	if event is InputEventMouseButton:
 		handled = _handle_mouse_button(event as InputEventMouseButton)
@@ -144,6 +167,16 @@ func handle_input(event: InputEvent) -> bool:
 	return handled
 
 
+## Classifies a completed single-finger touch as "tap", "long_press" or "drag".
+static func classify_touch(start: Vector2, current: Vector2, duration: float) -> String:
+	if start.distance_to(current) > TAP_SLOP:
+		return "drag"
+	if duration >= LONG_PRESS_SECONDS:
+		return "long_press"
+	return "tap"
+
+
+
 func _handle_mouse_button(button: InputEventMouseButton) -> bool:
 	if not button.pressed:
 		if button.button_index == DRAG_BUTTON or button.button_index == MOUSE_BUTTON_MIDDLE:
@@ -163,10 +196,25 @@ func _handle_mouse_button(button: InputEventMouseButton) -> bool:
 
 
 func _handle_screen_touch(touch: InputEventScreenTouch) -> bool:
+	_touch_events_seen = true
 	if touch.pressed:
 		_touches[touch.index] = touch.position
+		_touch_start[touch.index] = {"position": touch.position, "time": Time.get_ticks_msec()}
+		_touch_moved[touch.index] = false
 	else:
+		var start: Dictionary = _touch_start.get(touch.index, {})
+		var moved: bool = _touch_moved.get(touch.index, true)
 		_touches.erase(touch.index)
+		_touch_start.erase(touch.index)
+		_touch_moved.erase(touch.index)
+		if not start.is_empty() and not moved and _touches.is_empty():
+			var duration := float(Time.get_ticks_msec() - int(start["time"])) / 1000.0
+			var start_pos: Vector2 = start["position"]
+			match classify_touch(start_pos, touch.position, duration):
+				"tap":
+					tapped.emit(screen_to_world(touch.position))
+				"long_press":
+					long_pressed.emit(screen_to_world(touch.position))
 	_pinch_distance = 0.0
 	_pinch_center = Vector2.ZERO
 	return _touches.size() > 0
@@ -176,6 +224,9 @@ func _handle_screen_drag(drag: InputEventScreenDrag) -> bool:
 	if not _touches.has(drag.index):
 		return false
 	_touches[drag.index] = drag.position
+	var start: Dictionary = _touch_start.get(drag.index, {})
+	if not start.is_empty() and (drag.position - Vector2(start["position"])).length() > TAP_SLOP:
+		_touch_moved[drag.index] = true
 	var indices := _touches.keys()
 	if indices.size() < 2:
 		pan(drag.relative)
