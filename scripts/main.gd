@@ -24,6 +24,9 @@ var _management_station_id := -1
 var _save_menu: SaveMenu
 var _save_button: Button
 var _save_service := SaveService.new()
+var _career_panel: CareerPanel
+var _career_button: Button
+var _tutorial: TutorialPanel
 
 var _wide_layer: Control
 var _left_column: Control
@@ -38,6 +41,8 @@ var _modes: GameModes = null
 var _menu: MainMenu = null
 var _city: CityMapData = null
 var _autostart := false
+var _pending_start: Dictionary = {}
+var _unlocked_regions: Dictionary = {}
 var _audio: AudioManager = null
 var _siren_active := false
 var _alarmed: Dictionary = {}
@@ -185,6 +190,26 @@ func _build_ui() -> void:
 	_save_button.pressed.connect(_toggle_save_menu)
 	add_child(_save_button)
 
+	_career_panel = CareerPanel.new()
+	_career_panel.visible = false
+	_career_panel.purchase_requested.connect(_on_career_purchase)
+	_career_panel.close_requested.connect(_close_career)
+	add_child(_career_panel)
+
+	_career_button = Button.new()
+	_career_button.text = "CAREER"
+	_career_button.tooltip_text = "Career progression, station expansion and vehicle purchases"
+	_career_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_career_button.offset_left = -88
+	_career_button.offset_top = 144
+	_career_button.offset_right = -8
+	_career_button.offset_bottom = 180
+	_career_button.pressed.connect(_toggle_career)
+	add_child(_career_button)
+
+	_tutorial = TutorialPanel.new()
+	add_child(_tutorial)
+
 
 func _load_city() -> void:
 	if not _city_view.load_city(Simulation.CITY_PATH):
@@ -197,6 +222,11 @@ func _on_city_loaded(city: CityMapData) -> void:
 		_day_night.set_city(city)
 	if _traffic_layer != null:
 		_traffic_layer.set_city(city)
+	if not _pending_start.is_empty():
+		var pending := _pending_start
+		_pending_start = {}
+		_start_shift(str(pending.get("mode", "career")), str(pending.get("difficulty", "normal")))
+		return
 	if not _simulation.setup(city, "normal", 12345, GameModes.new("career", "normal")):
 		_hud.set_shift_goal("City loaded, but the road network could not be built", 0.0)
 		return
@@ -214,11 +244,48 @@ func _show_main_menu() -> void:
 	_menu = MainMenu.new()
 	if _city != null:
 		_menu.set_city_name(_city.display_name)
+	var rows: Array[Dictionary] = []
+	var cities := CityRegistry.all()
+	for index in cities.size():
+		var entry: Dictionary = cities[index]
+		var id := str(entry.get("id", ""))
+		var unlocked := index == 0 or id == CityRegistry.default_id() or _unlocked_regions.has(id)
+		rows.append({
+			"id": id,
+			"display_name": str(entry.get("display_name", id)),
+			"enabled": unlocked,
+			"reason": "" if unlocked else "Locked",
+		})
+	_menu.set_cities(rows)
+	if _city != null:
+		_menu.select_city(_city.id)
 	_menu.start_requested.connect(_on_start_requested)
 	add_child(_menu)
 
 
 func _on_start_requested(mode: String, difficulty: String) -> void:
+	if _city == null:
+		return
+	var city_id := CityRegistry.default_id()
+	if _menu != null:
+		var selected := _menu.selected_city_id()
+		if not selected.is_empty():
+			city_id = selected
+	if _city.id == city_id:
+		_start_shift(mode, difficulty)
+		return
+	var entry := CityRegistry.get_city(city_id)
+	var path := str(entry.get("path", ""))
+	if path.is_empty():
+		path = "res://data/city/%s.json" % city_id
+	_pending_start = {"mode": mode, "difficulty": difficulty}
+	if not _city_view.load_city(path):
+		_pending_start = {}
+		if _city != null:
+			_start_shift(mode, difficulty)
+
+
+func _start_shift(mode: String, difficulty: String) -> void:
 	if _city == null:
 		return
 	_modes = GameModes.new(mode, difficulty)
@@ -233,6 +300,8 @@ func _on_start_requested(mode: String, difficulty: String) -> void:
 	if _menu != null:
 		_menu.queue_free()
 		_menu = null
+	if _tutorial != null and not TutorialPanel.load_completed():
+		_tutorial.start()
 
 
 func _refresh_shift_goal() -> void:
@@ -406,6 +475,87 @@ func _on_management_purchase(category: String, id: String) -> void:
 	_refresh_units()
 	if not bool(result.get("ok", false)) and not str(result.get("message", "")).is_empty():
 		_management_panel.set_context(str(result["message"]))
+
+
+func _toggle_career() -> void:
+	if _career_panel == null:
+		return
+	if _career_panel.visible:
+		_close_career()
+		return
+	_populate_career_panel()
+	_career_panel.visible = true
+
+
+func _close_career() -> void:
+	if _career_panel != null:
+		_career_panel.visible = false
+
+
+func _populate_career_panel() -> void:
+	if _career_panel == null or _simulation.career == null or _simulation.economy == null:
+		return
+	_career_panel.set_career_summary({
+		"rank_title": _simulation.career.rank_title(),
+		"xp": _simulation.career.xp,
+		"next_rank_xp": _simulation.career.next_rank_xp(),
+		"money": roundi(_simulation.economy.money),
+	})
+	var stations: Array[Dictionary] = []
+	for station in _simulation.stations:
+		var cost := Simulation.STATION_EXPANSION_COST
+		var affordable := _simulation.economy.can_afford(float(cost))
+		stations.append({
+			"id": str(station.id),
+			"label": "%s expansion" % station.name,
+			"detail": "+1 crew seat for every unit based here",
+			"cost": cost,
+			"enabled": affordable,
+			"reason": "" if affordable else "Not enough money",
+			"service": station.service,
+		})
+	_career_panel.set_stations(stations)
+	var vehicles: Array[Dictionary] = []
+	for service in Simulation.SERVICES:
+		var unit_cost := int(Simulation.UNIT_PRICES[service])
+		var can_buy := _simulation.economy.can_afford(float(unit_cost))
+		vehicles.append({
+			"id": service,
+			"label": "New %s unit" % service,
+			"detail": "Adds a unit with a fresh crew and one open seat",
+			"cost": unit_cost,
+			"enabled": can_buy,
+			"reason": "" if can_buy else "Not enough money",
+			"service": service,
+		})
+	_career_panel.set_vehicles(vehicles)
+	var regions: Array[Dictionary] = []
+	_career_panel.set_regions(regions)
+	_career_panel.refresh()
+
+
+func _on_career_purchase(kind: String, id: String) -> void:
+	if _simulation.career == null or _simulation.economy == null:
+		return
+	var result: Dictionary = {"ok": false, "message": "Unknown purchase"}
+	match kind:
+		"station":
+			result = _simulation.expand_station(int(id))
+		"vehicle":
+			result = _simulation.purchase_unit(id)
+	_populate_career_panel()
+	_refresh_units()
+	if bool(result.get("ok", false)) or _career_panel == null:
+		return
+	var message := str(result.get("message", "")).strip_edges()
+	if message.is_empty():
+		return
+	_career_panel.set_career_summary({
+		"rank_title": message,
+		"xp": _simulation.career.xp,
+		"next_rank_xp": _simulation.career.next_rank_xp(),
+		"money": roundi(_simulation.economy.money),
+	})
 
 
 func _toggle_save_menu() -> void:

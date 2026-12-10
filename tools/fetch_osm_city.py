@@ -5,7 +5,12 @@ The script queries the Overpass API for a square bounding box around a city
 centre, keeps drivable roads, buildings and a few named districts, clips the
 geometry to the requested box, projects everything to metres with an
 equirectangular projection (north is -y) and writes the compact
-``CityMapData`` format consumed by the Godot client:
+``CityMapData`` format consumed by the Godot client.
+
+Cities are selected with a positional preset argument, e.g.
+``python tools/fetch_osm_city.py london``. Without an argument the ``berlin``
+preset is used (the historical behaviour). Explicit ``--center``/``--size``/
+``--output``/``--id``/``--name`` flags still override the preset values.
 
     {"id", "display_name", "bounds": {"x", "y", "w", "h"},
      "roads": [{"class", "name", "points"}],
@@ -32,11 +37,55 @@ import urllib.request
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 USER_AGENT = "Random-City-Map-Fetcher/1.0 (Godot game data pipeline)"
 
-DEFAULT_CENTER = (52.5200, 13.4050)
-DEFAULT_SIZE_M = 2500.0
-DEFAULT_OUTPUT = os.path.join("data", "city", "berlin-mitte.json")
-DEFAULT_CITY_ID = "berlin-mitte"
-DEFAULT_DISPLAY_NAME = "Berlin - Mitte"
+# Named city presets, selected with the positional CLI argument. Each preset
+# fixes the extract centre, its size, the stored id/display name and the
+# district labels projected onto the map.
+CITY_PRESETS = {
+    "berlin": {
+        "id": "berlin-mitte",
+        "display_name": "Berlin - Mitte",
+        "center": (52.5200, 13.4050),
+        "size_m": 2500.0,
+        "districts": (
+            {"name": "Mitte", "lat": 52.5200, "lon": 13.4050, "radius": 800.0},
+            {"name": "Tiergarten", "lat": 52.5140, "lon": 13.3890, "radius": 750.0},
+            {"name": "Kreuzberg", "lat": 52.5040, "lon": 13.4100, "radius": 800.0},
+        ),
+    },
+    "london": {
+        "id": "london",
+        "display_name": "London - Central",
+        "center": (51.5074, -0.1278),
+        "size_m": 2500.0,
+        "districts": (
+            {"name": "Westminster", "lat": 51.4995, "lon": -0.1272, "radius": 700.0},
+            {"name": "Soho", "lat": 51.5136, "lon": -0.1360, "radius": 450.0},
+            {"name": "Covent Garden", "lat": 51.5117, "lon": -0.1240, "radius": 400.0},
+            {"name": "South Bank", "lat": 51.5050, "lon": -0.1130, "radius": 550.0},
+            {"name": "Victoria", "lat": 51.4965, "lon": -0.1420, "radius": 500.0},
+        ),
+    },
+    "new-york": {
+        "id": "new-york",
+        "display_name": "New York - Lower Manhattan",
+        "center": (40.7128, -74.0060),
+        "size_m": 2500.0,
+        "districts": (
+            {"name": "Tribeca", "lat": 40.7163, "lon": -74.0086, "radius": 450.0},
+            {"name": "SoHo", "lat": 40.7233, "lon": -74.0000, "radius": 450.0},
+            {"name": "Financial District", "lat": 40.7075, "lon": -74.0080, "radius": 600.0},
+            {"name": "Chinatown", "lat": 40.7150, "lon": -73.9970, "radius": 400.0},
+            {"name": "Battery Park", "lat": 40.7033, "lon": -74.0170, "radius": 350.0},
+        ),
+    },
+}
+DEFAULT_PRESET = "berlin"
+
+DEFAULT_CENTER = CITY_PRESETS[DEFAULT_PRESET]["center"]
+DEFAULT_SIZE_M = CITY_PRESETS[DEFAULT_PRESET]["size_m"]
+DEFAULT_OUTPUT = os.path.join("data", "city", CITY_PRESETS[DEFAULT_PRESET]["id"] + ".json")
+DEFAULT_CITY_ID = CITY_PRESETS[DEFAULT_PRESET]["id"]
+DEFAULT_DISPLAY_NAME = CITY_PRESETS[DEFAULT_PRESET]["display_name"]
 
 # Drivable road classes kept in the extract (railway, footway, cycleway...).
 ROAD_CLASSES = (
@@ -57,13 +106,10 @@ MAX_JSON_BYTES = 2_950_000
 MIN_BUILDING_AREA_M2 = 120.0
 COORD_DECIMALS = 1
 
-# Known districts. Centres are projected like the OSM data and clamped into
-# the extract, so the labels always land on the map.
-KNOWN_DISTRICTS = (
-    {"name": "Mitte", "lat": 52.5200, "lon": 13.4050, "radius": 800.0},
-    {"name": "Tiergarten", "lat": 52.5140, "lon": 13.3890, "radius": 750.0},
-    {"name": "Kreuzberg", "lat": 52.5040, "lon": 13.4100, "radius": 800.0},
-)
+# Berlin districts kept as a module-level alias for backwards compatibility.
+# District centres are projected like the OSM data and clamped into the
+# extract, so the labels always land on the map.
+KNOWN_DISTRICTS = CITY_PRESETS[DEFAULT_PRESET]["districts"]
 
 # Progressively more aggressive building simplification used when the first
 # pass does not fit into MAX_JSON_BYTES: (minimum area, RDP tolerance).
@@ -550,21 +596,22 @@ def build_districts(
     offset: tuple[float, float],
     width: float,
     height: float,
+    districts: tuple[dict, ...] = KNOWN_DISTRICTS,
 ) -> list[dict]:
-    districts: list[dict] = []
+    result: list[dict] = []
     margin = min(100.0, width * 0.25, height * 0.25)
-    for district in KNOWN_DISTRICTS:
+    for district in districts:
         x, y = projection.project(district["lat"], district["lon"])
         x -= offset[0]
         y -= offset[1]
         center_x = min(max(x, margin), width - margin)
         center_y = min(max(y, margin), height - margin)
-        districts.append({
+        result.append({
             "name": district["name"],
             "center": [round_coord(center_x), round_coord(center_y)],
             "radius": round_coord(district["radius"]),
         })
-    return districts
+    return result
 
 
 def make_payload(
@@ -620,6 +667,7 @@ def build_city(
     endpoint: str,
     city_id: str,
     display_name: str,
+    districts: tuple[dict, ...] = KNOWN_DISTRICTS,
 ) -> dict:
     projection = EquirectangularProjection(center[0], center[1])
     bounds = projection.bounding_box(size_m * 0.5, size_m * 0.5)
@@ -648,10 +696,10 @@ def build_city(
 
     offset_x, offset_y, width, height = shift_to_origin(roads, buildings)
     roads = clean_roads(roads)
-    districts = build_districts(projection, (offset_x, offset_y), width, height)
+    district_labels = build_districts(projection, (offset_x, offset_y), width, height, districts)
 
     serialised_roads = serialise_roads(roads)
-    final_payload = make_payload(city_id, display_name, width, height, serialised_roads, [], districts)
+    final_payload = make_payload(city_id, display_name, width, height, serialised_roads, [], district_labels)
     for min_area, tolerance in SIMPLIFY_SCHEDULE:
         final_payload["buildings"] = build_buildings(buildings, min_area, tolerance)
         if encoded_size(final_payload) <= MAX_JSON_BYTES:
@@ -674,7 +722,7 @@ def build_city(
             height,
             len(serialised_roads),
             len(final_payload["buildings"]),
-            len(districts),
+            len(district_labels),
             os.path.getsize(output) / (1024.0 * 1024.0),
         ),
         file=sys.stderr,
@@ -685,26 +733,36 @@ def build_city(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument(
-        "--center",
-        default=f"{DEFAULT_CENTER[0]:.4f},{DEFAULT_CENTER[1]:.4f}",
-        help="lat,lon of the extract centre",
+        "city",
+        nargs="?",
+        default=DEFAULT_PRESET,
+        choices=sorted(CITY_PRESETS),
+        help="city preset to fetch (default: %(default)s); presets: " + ", ".join(sorted(CITY_PRESETS)),
     )
-    parser.add_argument("--size", type=float, default=DEFAULT_SIZE_M, help="square extract size in metres")
-    parser.add_argument("--output", default=DEFAULT_OUTPUT, help="output JSON path")
+    parser.add_argument("--center", default=None, help="lat,lon of the extract centre (overrides the preset)")
+    parser.add_argument("--size", type=float, default=None, help="square extract size in metres (overrides the preset)")
+    parser.add_argument("--output", default=None, help="output JSON path (default: data/city/<preset id>.json)")
     parser.add_argument("--endpoint", default=OVERPASS_URL, help="Overpass interpreter URL")
-    parser.add_argument("--id", default=DEFAULT_CITY_ID, help="city id stored in the JSON")
-    parser.add_argument("--name", default=DEFAULT_DISPLAY_NAME, help="display name stored in the JSON")
+    parser.add_argument("--id", default=None, help="city id stored in the JSON (overrides the preset)")
+    parser.add_argument("--name", default=None, help="display name stored in the JSON (overrides the preset)")
     args = parser.parse_args(argv)
 
-    try:
-        lat_text, lon_text = args.center.split(",", 1)
-        center = (float(lat_text), float(lon_text))
-    except ValueError:
-        parser.error("--center must look like 52.5200,13.4050")
-    if args.size <= 0.0:
+    preset = CITY_PRESETS[args.city]
+    center = preset["center"]
+    if args.center is not None:
+        try:
+            lat_text, lon_text = args.center.split(",", 1)
+            center = (float(lat_text), float(lon_text))
+        except ValueError:
+            parser.error("--center must look like 52.5200,13.4050")
+    size = preset["size_m"] if args.size is None else args.size
+    if size <= 0.0:
         parser.error("--size must be positive")
+    output = args.output or os.path.join("data", "city", preset["id"] + ".json")
+    city_id = args.id or preset["id"]
+    display_name = args.name or preset["display_name"]
 
-    build_city(center, args.size, args.output, args.endpoint, args.id, args.name)
+    build_city(center, size, output, args.endpoint, city_id, display_name, preset["districts"])
     return 0
 
 

@@ -25,6 +25,8 @@ const START_BUTTON_HEIGHT := 48.0
 var _mode: String = GameModes.CAREER
 var _difficulty_id: String = Difficulty.NORMAL
 var _city_name: String = DEFAULT_CITY
+var _cities: Array[Dictionary] = []
+var _pending_city_id := ""
 
 var _card: PanelContainer
 var _title_label: Label
@@ -34,6 +36,7 @@ var _mode_hint: Label
 var _sandbox_hint: Label
 var _difficulty_option: OptionButton
 var _city_label: Label
+var _city_option: OptionButton
 var _how_to_label: Label
 var _start_button: Button
 
@@ -70,6 +73,7 @@ func _build_ui() -> void:
 	_apply_mode()
 	_apply_difficulty()
 	_apply_city()
+	_apply_cities()
 
 
 func _build_header(parent: VBoxContainer) -> void:
@@ -175,6 +179,14 @@ func _build_city_row(parent: VBoxContainer) -> void:
 	_city_label.clip_text = true
 	row.add_child(_city_label)
 
+	_city_option = OptionButton.new()
+	_city_option.custom_minimum_size = Vector2(180.0, MIN_TOUCH_SIZE)
+	_city_option.focus_mode = Control.FOCUS_ALL
+	_city_option.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_city_option.fit_to_longest_item = true
+	_city_option.item_selected.connect(_on_city_selected)
+	row.add_child(_city_option)
+
 
 func _build_footer(parent: VBoxContainer) -> void:
 	parent.add_child(_rule())
@@ -239,6 +251,64 @@ func set_city_name(city_name: String) -> void:
 	_apply_city()
 
 
+## Fills the city selector. Rows are `{id, display_name, enabled, reason}`; the
+## list is cached so this is safe before the widget enters the tree.
+func set_cities(rows: Array[Dictionary]) -> void:
+	_cities.clear()
+	for row in rows:
+		_cities.append(row.duplicate(true))
+	_apply_cities()
+
+
+## Id of the selected city; before `_ready` this is the cached selection or the
+## first registered city.
+func selected_city_id() -> String:
+	if _city_option != null and _city_option.item_count > 0:
+		var index := _city_option.selected
+		if index < 0:
+			index = 0
+		return str(_city_option.get_item_metadata(index))
+	if not _pending_city_id.is_empty():
+		return _pending_city_id
+	if not _cities.is_empty():
+		return str(_cities[0].get("id", ""))
+	return ""
+
+
+## Selects a city by id. Unknown or locked ids are ignored; safe before `_ready`.
+func select_city(id: String) -> void:
+	var wanted := id.strip_edges()
+	if wanted.is_empty():
+		return
+	if _cities.is_empty() and (_city_option == null or _city_option.item_count == 0):
+		_pending_city_id = wanted
+		return
+	var known := false
+	var enabled := false
+	for row in _cities:
+		if str(row.get("id", "")) == wanted:
+			known = true
+			enabled = bool(row.get("enabled", true))
+			break
+	if _city_option != null:
+		for index in _city_option.item_count:
+			if str(_city_option.get_item_metadata(index)) != wanted:
+				continue
+			known = true
+			enabled = not _city_option.is_item_disabled(index)
+			break
+	if not known or not enabled:
+		return
+	_pending_city_id = wanted
+	if _city_option == null:
+		return
+	for index in _city_option.item_count:
+		if str(_city_option.get_item_metadata(index)) == wanted:
+			_city_option.select(index)
+			set_city_name(_city_option.get_item_text(index))
+			return
+
+
 func selected_mode() -> String:
 	return _mode
 
@@ -294,11 +364,40 @@ func _apply_city() -> void:
 	_city_label.tooltip_text = _city_text()
 
 
+func _apply_cities() -> void:
+	if _city_option == null:
+		return
+	_city_option.clear()
+	for row in _cities:
+		var id := str(row.get("id", ""))
+		var enabled := bool(row.get("enabled", true))
+		var index := _city_option.item_count
+		_city_option.add_item(str(row.get("display_name", id)))
+		_city_option.set_item_metadata(index, id)
+		_city_option.set_item_disabled(index, not enabled)
+		var reason := str(row.get("reason", "")).strip_edges()
+		if not enabled and not reason.is_empty():
+			_city_option.set_item_tooltip(index, reason)
+	if _city_option.item_count > 0 and _city_option.selected < 0:
+		_city_option.select(0)
+	if not _pending_city_id.is_empty():
+		var wanted := _pending_city_id
+		_pending_city_id = ""
+		select_city(wanted)
+
+
 func _on_difficulty_selected(index: int) -> void:
 	var id := str(_difficulty_option.get_item_metadata(index))
 	if id.is_empty():
 		return
 	_difficulty_id = id
+
+
+func _on_city_selected(index: int) -> void:
+	if _city_option == null or index < 0 or index >= _city_option.item_count:
+		return
+	_pending_city_id = str(_city_option.get_item_metadata(index))
+	set_city_name(_city_option.get_item_text(index))
 
 
 func _on_start_pressed() -> void:

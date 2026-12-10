@@ -4,6 +4,11 @@ extends RefCounted
 ## `_ready` builds the widgets, then frees it before returning.
 
 const CITY_NAME := "Test City"
+const TEST_CITIES: Array[Dictionary] = [
+	{"id": "alpha", "display_name": "Alpha City", "enabled": true, "reason": ""},
+	{"id": "beta", "display_name": "Beta City", "enabled": true, "reason": ""},
+	{"id": "gamma", "display_name": "Gamma City", "enabled": false, "reason": "Locked"},
+]
 
 
 func test_default_selections() -> String:
@@ -94,6 +99,78 @@ func test_city_label() -> String:
 	if result.is_empty() and pending._city_label.text != "Pending City":
 		result = "a name set before _ready should apply once the menu is built"
 	pending.free()
+	_despawn(menu)
+	return result
+
+
+func test_cities_before_tree() -> String:
+	var menu := MainMenu.new()
+	menu.set_cities(TEST_CITIES)
+	var result := ""
+	if menu.selected_city_id() != "alpha":
+		result = "expected the first city before _ready, got '%s'" % menu.selected_city_id()
+	var root: Window = (Engine.get_main_loop() as SceneTree).root
+	root.add_child(menu)
+	if result.is_empty() and menu._city_option.item_count != TEST_CITIES.size():
+		result = "expected %d city options, got %d" % [TEST_CITIES.size(), menu._city_option.item_count]
+	if result.is_empty() and menu._city_option.get_item_text(0) != "Alpha City":
+		result = "first option is labelled '%s'" % menu._city_option.get_item_text(0)
+	if result.is_empty() and str(menu._city_option.get_item_metadata(1)) != "beta":
+		result = "second option metadata is '%s'" % str(menu._city_option.get_item_metadata(1))
+	if result.is_empty() and not menu._city_option.is_item_disabled(2):
+		result = "the locked city should be disabled"
+	if result.is_empty() and menu.selected_city_id() != "alpha":
+		result = "expected 'alpha' after _ready, got '%s'" % menu.selected_city_id()
+	_despawn(menu)
+	return result
+
+
+func test_cities_after_tree_and_selection() -> String:
+	var menu := _spawn_menu()
+	menu.set_cities(TEST_CITIES)
+	var result := ""
+	if menu.selected_city_id() != "alpha":
+		result = "expected the first city after set_cities, got '%s'" % menu.selected_city_id()
+	menu.select_city("beta")
+	if result.is_empty() and menu.selected_city_id() != "beta":
+		result = "select_city('beta') did not update the selection"
+	if result.is_empty() and menu._city_label.text != "Beta City":
+		result = "the city label should follow the selection, got '%s'" % menu._city_label.text
+	menu.select_city("gamma")
+	if result.is_empty() and menu.selected_city_id() != "beta":
+		result = "a locked city should not be selectable"
+	menu.select_city("not-a-city")
+	if result.is_empty() and menu.selected_city_id() != "beta":
+		result = "an unknown city should be ignored"
+	_despawn(menu)
+	return result
+
+
+func test_select_city_before_tree() -> String:
+	var menu := MainMenu.new()
+	menu.set_cities(TEST_CITIES)
+	menu.select_city("beta")
+	var result := ""
+	if menu.selected_city_id() != "beta":
+		result = "the pending selection should be reported before _ready, got '%s'" % menu.selected_city_id()
+	var root: Window = (Engine.get_main_loop() as SceneTree).root
+	root.add_child(menu)
+	if result.is_empty() and menu.selected_city_id() != "beta":
+		result = "the pending selection should apply after _ready, got '%s'" % menu.selected_city_id()
+	_despawn(menu)
+	return result
+
+
+func test_city_option_selection() -> String:
+	var menu := _spawn_menu()
+	menu.set_cities(TEST_CITIES)
+	menu._city_option.select(1)
+	menu._city_option.item_selected.emit(1)
+	var result := ""
+	if menu.selected_city_id() != "beta":
+		result = "selecting option 1 should select 'beta', got '%s'" % menu.selected_city_id()
+	elif menu._city_label.text != "Beta City":
+		result = "the city label should follow the option, got '%s'" % menu._city_label.text
 	_despawn(menu)
 	return result
 

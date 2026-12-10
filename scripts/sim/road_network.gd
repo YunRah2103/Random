@@ -82,10 +82,39 @@ func shortest_path(from_node: int, to_node: int) -> PackedInt32Array:
 		return PackedInt32Array()
 	if from_node == to_node:
 		return PackedInt32Array([from_node])
+	var cached := cached_path(from_node, to_node)
+	if not cached.is_empty():
+		return cached
+	var path := compute_path(from_node, to_node)
+	cache_path(from_node, to_node, path)
+	return path
+
+
+## Returns a cached path without computing one.
+func cached_path(from_node: int, to_node: int) -> PackedInt32Array:
 	var key := "%d:%d" % [from_node, to_node]
 	if _path_cache.has(key):
 		return _path_cache[key]
+	return PackedInt32Array()
 
+
+## Stores a path in the shared LRU cache. Main thread only.
+func cache_path(from_node: int, to_node: int, path: PackedInt32Array) -> void:
+	if path.is_empty():
+		return
+	var key := "%d:%d" % [from_node, to_node]
+	if _path_cache.has(key):
+		return
+	_cache_path(key, path)
+
+
+## Pure A* over the immutable graph. Safe to call from worker threads:
+## it reads node_positions/adjacency and never touches the shared cache.
+func compute_path(from_node: int, to_node: int) -> PackedInt32Array:
+	if from_node < 0 or to_node < 0 or from_node >= node_positions.size() or to_node >= node_positions.size():
+		return PackedInt32Array()
+	if from_node == to_node:
+		return PackedInt32Array([from_node])
 	var target := node_positions[to_node]
 	var open: Array[int] = [from_node]
 	var g_score := {from_node: 0.0}
@@ -110,7 +139,6 @@ func shortest_path(from_node: int, to_node: int) -> PackedInt32Array:
 				path.insert(0, walk)
 				walk = came_from[walk]
 			path.insert(0, from_node)
-			_cache_path(key, path)
 			return path
 		closed[current] = true
 		for edge in adjacency[current]:

@@ -35,6 +35,8 @@ var incidents: Dictionary = {}
 var hospitals: Array[Dictionary] = []
 var traffic: TrafficSystem
 var planner: PatrolPlanner
+## Background A* queue: prefetches dispatch routes without blocking the main thread.
+var path_queue: PathQueue
 ## unit id -> {route: PackedInt32Array, index: int}
 var patrol_assignments: Dictionary = {}
 var auto_dispatch_enabled := true
@@ -75,6 +77,7 @@ func setup(city_data: CityMapData, difficulty_id: String = "normal", seed_value:
 	network = RoadNetwork.new()
 	network.build_from_city(city)
 	planner = PatrolPlanner.new(network)
+	path_queue = PathQueue.new(network, 4)
 	var catalog := IncidentDefinition.load_catalog(INCIDENT_CATALOG_PATH)
 	generator = IncidentGenerator.new(catalog, rng)
 	_spawn_stations()
@@ -105,6 +108,8 @@ func tick(real_seconds: float) -> void:
 	var minutes := clock.advance(real_seconds)
 	if minutes <= 0.0:
 		return
+	if path_queue != null:
+		path_queue.poll_all()
 	economy.tick(minutes)
 	traffic.update(minutes, clock.hour(), (clock.day() - 1) % 7 >= 5)
 	_tick_hospitals(minutes)
@@ -223,6 +228,56 @@ func purchase_specialist(station_id: int, specialist_id: String) -> Dictionary:
 	station.specialist_ids.append(specialist_id)
 	money_changed.emit(economy.money)
 	return {"ok": true, "message": "%s assigned to %s" % [str(data["label"]), station.name]}
+
+
+const UNIT_PRICES := {"police": 5000, "fire": 7000, "ambulance": 6000}
+const STATION_EXPANSION_COST := 12000
+
+
+## Buys an extra unit for a service station (fresh crew with one open seat).
+func purchase_unit(service: String) -> Dictionary:
+	if not UNIT_PRICES.has(service):
+		return {"ok": false, "message": "Unknown service"}
+	var station := _station_for_service(service)
+	if station == null:
+		return {"ok": false, "message": "No station for %s" % service}
+	var cost := int(UNIT_PRICES[service])
+	if not economy.debit(float(cost), "unit:%s" % service):
+		return {"ok": false, "message": "Not enough money ($%d)" % cost}
+	var unit := Unit.create(next_unit_id, service, station.id, station.position)
+	unit.unit_name = "%s %d" % [service.capitalize(), next_unit_id]
+	next_unit_id += 1
+	var seats := maxi(1, unit.crew_max - 1)
+	unit.crew_members = CrewMember.roster(seats, service, rng, next_crew_id)
+	next_crew_id += seats
+	unit.crew = unit.crew_members.size()
+	units[unit.id] = unit
+	station.unit_ids.append(unit.id)
+	economy.set_unit_upkeep(25.0, units.size())
+	money_changed.emit(economy.money)
+	unit_updated.emit(unit)
+	return {"ok": true, "message": "New %s unit: %s" % [service, unit.unit_name]}
+
+
+## Adds a crew seat to every unit based at a station.
+func expand_station(station_id: int) -> Dictionary:
+	var station := _station_by_id(station_id)
+	if station == null:
+		return {"ok": false, "message": "Unknown station"}
+	if not economy.debit(float(STATION_EXPANSION_COST), "station:%d" % station_id):
+		return {"ok": false, "message": "Not enough money ($%d)" % STATION_EXPANSION_COST}
+	for unit_id in station.unit_ids:
+		if units.has(unit_id):
+			units[unit_id].crew_max += 1
+	money_changed.emit(economy.money)
+	return {"ok": true, "message": "%s expanded (+1 seat per unit)" % station.name}
+
+
+func _station_for_service(service: String) -> Station:
+	for station in stations:
+		if station.service == service:
+			return station
+	return null
 
 
 func _station_by_id(station_id: int) -> Station:
@@ -438,6 +493,38 @@ func _spawn_incident() -> void:
 	incidents[incident.id] = incident
 	incident_created.emit(incident)
 	notification.emit("Incoming call: %s" % incident.definition.title, "call")
+	_prefetch_routes(incident)
+
+
+## Warms the path cache for the units that will most likely respond to this call.
+func _prefetch_routes(incident: Incident) -> void:
+	if path_queue == null or network == null or incident.definition == null:
+		return
+	var target := network.nearest_node(incident.position)
+	for service in incident.definition.services:
+		var unit := _nearest_available_unit(service, incident.position)
+		if unit != null:
+			path_queue.request(network.nearest_node(unit.position), target)
+
+
+func _nearest_available_unit(service: String, position: Vector2) -> Unit:
+	var best: Unit = null
+	var best_distance := INF
+	for unit in units.values():
+		if unit.service != service or not unit.is_available():
+			continue
+		var distance: float = unit.position.distance_squared_to(position)
+		if distance < best_distance:
+			best_distance = distance
+			best = unit
+	return best
+
+
+## Releases background path tasks. Call before discarding the simulation.
+func shutdown() -> void:
+	if path_queue != null:
+		path_queue.shutdown()
+		path_queue = null
 
 
 func _send_unit_home(unit_id: int) -> void:
@@ -772,7 +859,8 @@ func _tick_patrols(_minutes: float) -> void:
 func _nearest_dispatchable_incident(unit: Unit) -> Incident:
 	var best: Incident = null
 	var best_distance := AUTO_DISPATCH_RADIUS
-	for incident in incidents.values():
+	for value in incidents.values():
+		var incident: Incident = value
 		if incident.is_finished():
 			continue
 		if not incident.definition.services.has(unit.service):
@@ -784,7 +872,7 @@ func _nearest_dispatchable_incident(unit: Unit) -> Incident:
 				break
 		if already_assigned:
 			continue
-		var distance := unit.position.distance_to(incident.position)
+		var distance: float = unit.position.distance_to(incident.position)
 		if distance <= best_distance:
 			best_distance = distance
 			best = incident

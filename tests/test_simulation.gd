@@ -18,6 +18,8 @@ func test_setup_builds_world() -> String:
 		return "expected one station per service, got %d" % sim.stations.size()
 	if sim.clock == null or sim.economy == null or sim.generator == null:
 		return "meta or generator systems missing"
+	if sim.path_queue == null:
+		return "background path queue was not created"
 	if sim.economy.unit_upkeep_per_hour <= 0.0:
 		return "fleet upkeep was not configured"
 	return ""
