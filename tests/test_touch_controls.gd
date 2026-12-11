@@ -73,6 +73,35 @@ func test_dispatch_and_pause_state() -> String:
 	return result
 
 
+func test_cluster_fills_parent_and_stays_on_screen() -> String:
+	# Regression: `set_anchors_preset` alone preserved a zero-size rect at boot
+	# and pushed every floating button off-screen, so taps could not reach it.
+	var root: Window = (Engine.get_main_loop() as SceneTree).root
+	var parent := Control.new()
+	root.add_child(parent)
+	parent.size = Vector2(480.0, 900.0)
+	var controls := TouchControls.new()
+	parent.add_child(controls)
+	var result := ""
+	if not controls.size.is_equal_approx(parent.size):
+		result = "touch controls should fill the parent, got %s of %s" % [controls.size, parent.size]
+	if result.is_empty():
+		controls.set_compact(true)
+		controls.set_bottom_margin(368.0)
+		controls.set_right_margin(16.0)
+		var cluster: Rect2 = controls._root.get_global_rect()
+		var bounds := Rect2(Vector2.ZERO, parent.size)
+		if cluster.position.x < -0.5 or cluster.position.y < -0.5:
+			result = "cluster starts off-screen at %s" % cluster.position
+		elif cluster.end.x > bounds.end.x + 0.5 or cluster.end.y > bounds.end.y + 0.5:
+			result = "cluster overflows the viewport: %s vs %s" % [cluster, bounds]
+		elif cluster.end.y > parent.size.y - 368.0 + 0.5:
+			result = "cluster should sit above the bottom tray margin, got %s" % cluster
+	root.remove_child(parent)
+	parent.queue_free()
+	return result
+
+
 func test_compact_grid_and_margins() -> String:
 	var controls := TouchControls.new()
 	var root: Window = (Engine.get_main_loop() as SceneTree).root

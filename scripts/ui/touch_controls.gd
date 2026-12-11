@@ -30,7 +30,9 @@ var _bottom_margin := MARGIN
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	# `set_anchors_preset` keeps the current (zero) rect and writes negative
+	# offsets; the offsets must be reset too so the cluster fills the viewport.
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build()
 	_apply_visibility()
 	_apply_offsets()

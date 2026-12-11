@@ -234,6 +234,10 @@ func _run_portrait() -> void:
 		_check(false, "HEADQUARTERS is reachable from the More tab")
 	tutorial.set_suspended(false)
 	await _frames(2)
+	# Return to the Tactical tab after the Headquarters detour before looking
+	# for an enabled action - a player would have to open it too.
+	shell._narrow_tabs.current_tab = shell._tactical_panel.get_index()
+	await _frames(3)
 
 	var action := _first_enabled_action(shell)
 	_check(action != null, "a tactical action unlocks once a unit is on scene")

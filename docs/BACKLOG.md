@@ -123,6 +123,20 @@ Living backlog. `[x]` done, `[~]` in progress, `[ ]` pending. The lead updates i
 - [ ] Physical Android device playtest - none available in this environment
 
 
+## Overnight quality overhaul - release gate (this run)
+
+- [x] Fixed a release blocker: the floating touch cluster had zero size (`set_anchors_preset` kept a zero rect and wrote negative offsets), so zoom/centre/pause/DISPATCH were off-screen and untappable. It now fills the viewport via `set_anchors_and_offsets_preset`, with a widget regression test.
+- [x] Loading a save now returns the player to the Calls tab so restored calls are immediately selectable.
+- [x] Interaction suite corrected to open the Calls/Tactical tabs it drives; it now runs **129 checks, 0 failures** across 480x900, 900x480 and 1280x720.
+- [x] **383 unit tests green**; no test disabled.
+- [x] Fresh evidence: 24 rendered frames at 480x900, 900x480 and 1280x720 in `docs/shots/release/` (PNG dimensions and non-blank statistics verified programmatically).
+- [x] Simulation benchmark PASS: 0.323 ms/tick average, p95 0.436 ms, p99 0.537 ms, max 1.747 ms, 2981 ticks/s, 31.2 MB peak.
+- [x] Web, Windows Desktop and Android debug exports verified (written outside the repo).
+- [ ] Render benchmark FAIL on Mesa llvmpipe: 18.7 FPS / 53.47 ms average, p95 54.55 ms. Software rasteriser only - no GPU or phone FPS measured.
+- [ ] Visual acceptance by a human on real hardware - screenshots exist but this agent cannot perceive image content; layout was verified numerically instead.
+- [ ] Physical Android device playtest - still no device in this environment.
+
+
 ## Milestone 4 - Performance and hardening
 
 - [ ] Worker-thread pathfinding with a safe main-thread queue

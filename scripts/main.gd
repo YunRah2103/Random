@@ -956,6 +956,8 @@ func _on_load_requested(slot: String) -> void:
 		_save_menu_pause_before = _simulation.clock.paused
 	_refresh_after_load()
 	_close_save_menu()
+	# Bring the player back to the call list they just restored.
+	_focus_tray_tab(_incident_panel)
 	if _toasts != null:
 		_toasts.push("Campaign loaded from %s" % slot, "info", 3.0)
 
