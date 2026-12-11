@@ -15,6 +15,7 @@ var _actions: Array[Dictionary] = []
 
 var _meta_label: Label
 var _summary_label: Label
+var _status_label: Label
 var _actions_box: VBoxContainer
 var _empty_label: Label
 
@@ -41,6 +42,10 @@ func _build_ui() -> void:
 	_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_summary_label)
 
+	_status_label = _label("", UiTheme.FONT_SIZE_XS, UiTheme.WARNING)
+	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_status_label)
+
 	_empty_label = _label("No tactical actions available.", UiTheme.FONT_SIZE_XS, UiTheme.MUTED)
 	box.add_child(_empty_label)
 
@@ -60,6 +65,7 @@ func set_incident(row: Dictionary) -> void:
 	if row.is_empty():
 		_summary_label.text = "Select an incident"
 		_meta_label.text = ""
+		set_actions([])
 		return
 	_summary_label.text = str(row.get("title", "Incident"))
 	var parts: Array[String] = []
@@ -73,6 +79,12 @@ func set_incident(row: Dictionary) -> void:
 func set_actions(rows: Array[Dictionary]) -> void:
 	_actions = rows
 	_rebuild_actions()
+
+
+## Latest tactical outcome or "unit on scene" guidance, shown above the actions.
+func set_status(text: String) -> void:
+	if _status_label != null:
+		_status_label.text = text
 
 
 func action_count() -> int:
@@ -97,8 +109,8 @@ func _rebuild_actions() -> void:
 		button.text = _button_text(row)
 		button.tooltip_text = str(row.get("reason", "")) if not enabled else str(row.get("description", ""))
 		button.disabled = not enabled
-		button.custom_minimum_size = Vector2(0, MIN_TOUCH_SIZE if is_narrow() else 32)
-		button.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_XS)
+		button.custom_minimum_size = Vector2(0, _touch_height())
+		button.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SM if is_narrow() else UiTheme.FONT_SIZE_XS)
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		var service := str(row.get("service", ""))
 		if SERVICE_COLORS.has(service):

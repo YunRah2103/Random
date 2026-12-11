@@ -3,6 +3,7 @@ extends UiPanel
 ## Caller dialogue popup: caller text, branching choice buttons and a close button.
 
 signal choice_selected(index: int)
+signal closed
 
 var _frame: PanelContainer
 var _caller_label: Label
@@ -33,7 +34,7 @@ func _build_ui() -> void:
 	close_button.text = "X"
 	close_button.tooltip_text = "Close call"
 	close_button.focus_mode = Control.FOCUS_ALL
-	close_button.custom_minimum_size = Vector2(MIN_TOUCH_SIZE, MIN_TOUCH_SIZE)
+	close_button.custom_minimum_size = Vector2(_touch_height(), _touch_height())
 	close_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	close_button.pressed.connect(close_panel)
 	header.add_child(close_button)
@@ -66,7 +67,7 @@ func show_call(text: String, choices: Array[Dictionary]) -> void:
 		button.clip_text = true
 		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		button.focus_mode = Control.FOCUS_ALL
-		button.custom_minimum_size = Vector2(0.0, MIN_TOUCH_SIZE)
+		button.custom_minimum_size = Vector2(0.0, _touch_height())
 		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		button.pressed.connect(_on_choice_pressed.bind(index))
 		_choices_box.add_child(button)
@@ -81,7 +82,10 @@ func show_call(text: String, choices: Array[Dictionary]) -> void:
 
 
 func close_panel() -> void:
+	if not visible:
+		return
 	visible = false
+	closed.emit()
 
 
 func _apply_pending_call() -> void:
@@ -102,6 +106,12 @@ func _apply_pending_call() -> void:
 
 func _on_choice_pressed(index: int) -> void:
 	choice_selected.emit(index)
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if visible and event.is_action_pressed("ui_cancel"):
+		close_panel()
+		accept_event()
 
 
 func _on_layout_mode_changed(mode: String) -> void:

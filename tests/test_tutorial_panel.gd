@@ -156,6 +156,49 @@ func test_progress_reaches_one() -> String:
 	return result
 
 
+## The tutorial must teach by doing: core-loop steps wait for a real action.
+func test_core_loop_steps_are_action_gated() -> String:
+	var gated := 0
+	var actions: Array[String] = []
+	for step in TutorialPanel.DEFAULT_STEPS:
+		var action := str(step.get("action", "")).strip_edges()
+		if not action.is_empty():
+			gated += 1
+			actions.append(action)
+	if gated < 3:
+		return "expected at least 3 action-gated default steps, got %d" % gated
+	for required in ["select_call", "dispatch_unit", "tactical_action"]:
+		if not actions.has(required):
+			return "missing action-gated step for '%s'" % required
+	return ""
+
+
+func test_action_step_waits_for_action() -> String:
+	_remove_save()
+	var panel := _spawn()
+	var steps: Array[Dictionary] = [
+		{"title": "Do it", "text": "Dispatch", "hint": "dispatch a unit", "action": "dispatch_unit"},
+		{"title": "Done", "text": "Next", "hint": "next"},
+	]
+	panel.start(steps)
+	var result := ""
+	if not panel._next_button.disabled:
+		result = "NEXT should be disabled while an action is pending"
+	if result.is_empty() and panel._next_button.text != "DO THE ACTION":
+		result = "NEXT should explain the pending action, got '%s'" % panel._next_button.text
+	panel.notify_action("select_call")
+	if result.is_empty() and panel.current_index() != 0:
+		result = "an unrelated action must not advance the tutorial"
+	panel.notify_action("dispatch_unit")
+	if result.is_empty() and panel.current_index() != 1:
+		result = "the matching action should advance the tutorial"
+	if result.is_empty() and panel._next_button.disabled:
+		result = "NEXT should re-enable on a non-action step"
+	_despawn(panel)
+	_remove_save()
+	return result
+
+
 func test_persistence_round_trip() -> String:
 	_remove_save()
 	var result := ""

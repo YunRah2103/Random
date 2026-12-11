@@ -6,6 +6,32 @@ const CITY_PATH := "res://data/city/berlin-mitte.json"
 const EPSILON := 0.001
 
 
+## The shift's first view must be a readable working zoom, not the whole-city
+## speck, while still respecting the fitted overview as the minimum zoom.
+func test_focus_readable_zooms_in() -> String:
+	var camera := MapCamera.new()
+	camera.setup(Rect2(0.0, 0.0, 2500.0, 2500.0), Vector2(480.0, 900.0))
+	var fit := camera.zoom_level()
+	camera.focus_readable(0.45)
+	if camera.zoom_level() <= fit:
+		camera.free()
+		return "focus_readable should zoom in from the fitted overview"
+	if camera.zoom_level() < camera.min_zoom() - EPSILON:
+		camera.free()
+		return "focus_readable must not zoom out past the fit level"
+	var centre := camera.screen_to_world(Vector2(240.0, 450.0))
+	if centre.distance_to(Vector2(1250.0, 1250.0)) > 1.0:
+		camera.free()
+		return "focus_readable should centre on the city, got %s" % centre
+	var zoomed := camera.zoom_level()
+	camera.focus_readable(0.1)
+	if camera.zoom_level() > zoomed + EPSILON:
+		camera.free()
+		return "a smaller target must not zoom back out"
+	camera.free()
+	return ""
+
+
 func test_camera_transform_round_trip() -> String:
 	var camera := MapCamera.new()
 	camera.setup(Rect2(0.0, 0.0, 2500.0, 2500.0), Vector2(1280.0, 720.0))

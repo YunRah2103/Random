@@ -1,9 +1,6 @@
 extends Control
 ## Game shell: builds the map view, HUD and side panels, owns the Simulation and wires the UI.
 
-const NARROW_WIDTH := 720.0
-const WIDE_WIDTH := 1100.0
-
 var _simulation := Simulation.new()
 var _city_view: CityView
 var _unit_layer: UnitLayer
@@ -36,6 +33,7 @@ var _left_column: Control
 var _right_column: VBoxContainer
 var _narrow_tabs: TabContainer
 var _layout_mode := ""
+var _stacked := false
 var _selected_incident_id := -1
 var _selected_unit_id := -1
 var _incident_rows: Dictionary = {}
@@ -49,6 +47,11 @@ var _unlocked_regions: Dictionary = {}
 var _audio: AudioManager = null
 var _siren_active := false
 var _alarmed: Dictionary = {}
+## Simulation signals fire many times per second; panels are rebuilt at most
+## this often so checkbox ticks, scroll position and touches survive.
+const UI_REFRESH_INTERVAL := 0.35
+var _ui_refresh_accum := 0.0
+var _ui_dirty := false
 
 
 func _ready() -> void:
@@ -82,6 +85,14 @@ func _process(delta: float) -> void:
 	_update_unit_layer(delta)
 	if _toasts != null:
 		_toasts.advance(delta)
+	if _ui_dirty:
+		_ui_refresh_accum -= delta
+		if _ui_refresh_accum <= 0.0:
+			_ui_refresh_accum = UI_REFRESH_INTERVAL
+			_ui_dirty = false
+			_refresh_incidents()
+			if _selected_incident_id >= 0 and _simulation.incidents.has(_selected_incident_id):
+				_show_incident(_simulation.incidents[_selected_incident_id])
 
 
 func _update_siren() -> void:
@@ -105,6 +116,9 @@ func _build_ui() -> void:
 	_city_view.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_city_view.city_loaded.connect(_on_city_loaded)
 	add_child(_city_view)
+	# High quality costs one extra bake, not extra draw calls: outlines and
+	# casing are merged into the same two meshes.
+	_city_view.set_quality(2)
 	if _city_view.camera != null:
 		_day_night = DayNightLayer.new()
 		_day_night.name = "DayNightLayer"
@@ -327,6 +341,14 @@ func _connect_simulation() -> void:
 	_simulation.unit_updated.connect(_on_unit_changed)
 	_simulation.money_changed.connect(_on_money_changed)
 	_simulation.reputation_changed.connect(_hud.set_reputation)
+	_simulation.notification.connect(_on_notification)
+
+
+## Every simulation message (arrival, tactical result, resolution) becomes a
+## visible toast instead of being silently dropped.
+func _on_notification(text: String, kind: String) -> void:
+	if _toasts != null and not text.is_empty():
+		_toasts.push(text, kind, 4.0)
 
 
 func _refresh_clock() -> void:
@@ -341,6 +363,11 @@ func _on_incident_created(incident: Incident) -> void:
 		_toasts.push("Incoming call: %s" % incident.definition.title, "call", 5.0)
 	_refresh_hint()
 	_on_incident_changed(incident)
+	_ui_refresh_accum = 0.0
+	_ui_dirty = true
+	# Do not yank the player away from a call they are already handling.
+	if _selected_incident_id < 0 or not _simulation.incidents.has(_selected_incident_id):
+		_focus_tray_tab(_incident_panel)
 
 
 func _on_incident_changed(incident: Incident) -> void:
@@ -349,9 +376,7 @@ func _on_incident_changed(incident: Incident) -> void:
 		if _audio != null:
 			_audio.play("alarm_chime")
 	_incident_rows[incident.id] = _incident_row(incident)
-	_refresh_incidents()
-	if incident.id == _selected_incident_id:
-		_show_incident(incident)
+	_ui_dirty = true
 	_refresh_hint()
 
 
@@ -391,6 +416,9 @@ func _on_incident_selected(id: int) -> void:
 	_show_incident(incident)
 	_refresh_hint()
 	_update_touch_actions()
+	_focus_tray_tab(_dispatch_panel)
+	if _tutorial != null:
+		_tutorial.notify_action("select_call")
 
 
 func _show_incident(incident: Incident) -> void:
@@ -401,18 +429,45 @@ func _show_incident(incident: Incident) -> void:
 		"services": incident.definition.services,
 		"stage": incident.stage,
 	})
-	var available: Array = []
+	var available: Array[Dictionary] = []
 	for unit_id in _simulation.available_units_for(incident.id):
 		if _simulation.units.has(unit_id):
 			var unit: Unit = _simulation.units[unit_id]
 			available.append({"id": unit.id, "name": unit.unit_name, "service": unit.service})
 	_dispatch_panel.set_available(available)
+	var assigned_parts: Array[String] = []
+	var soonest_eta := -1.0
+	for unit_id in incident.assigned_units:
+		if not _simulation.units.has(unit_id):
+			continue
+		var unit: Unit = _simulation.units[unit_id]
+		var eta := _unit_eta_minutes(unit)
+		if unit.state == "en_route" and eta >= 0.0:
+			if soonest_eta < 0.0 or eta < soonest_eta:
+				soonest_eta = eta
+			assigned_parts.append("%s (%s, ~%dm)" % [unit.unit_name, unit.state.replace("_", " "), roundi(eta)])
+		else:
+			assigned_parts.append("%s (%s)" % [unit.unit_name, unit.state.replace("_", " ")])
+	if assigned_parts.is_empty():
+		_dispatch_panel.set_status("No units assigned yet.")
+	else:
+		_dispatch_panel.set_status("Assigned: " + ", ".join(assigned_parts))
 	_tactical_panel.set_incident({
 		"id": incident.id,
 		"title": incident.definition.title,
 		"casualties": incident.casualties,
 		"water": int(incident.water_supply),
 	})
+	var on_scene := _simulation.services_on_scene(incident)
+	var scene_total := 0
+	for count in on_scene.values():
+		scene_total += int(count)
+	if scene_total > 0:
+		_tactical_panel.set_status("Units on scene: %d - actions below are live." % scene_total)
+	elif not incident.assigned_units.is_empty():
+		_tactical_panel.set_status("Units en route - actions unlock on arrival.")
+	else:
+		_tactical_panel.set_status("Dispatch a unit to unlock tactical actions.")
 	_tactical_panel.set_actions(_simulation.tactical_actions_for(incident.id))
 	if incident.dialogue != null and not incident.dialogue.is_finished() and _dialogue_incident_id != incident.id:
 		var choices: Array = incident.dialogue.choices()
@@ -423,12 +478,36 @@ func _show_incident(incident: Incident) -> void:
 			_audio.play("radio_squelch")
 
 
+## Estimated minutes until a unit reaches its incident, or -1 when unknown.
+func _unit_eta_minutes(unit: Unit) -> float:
+	if unit == null or unit.path.is_empty() or _simulation.network == null:
+		return -1.0
+	var total := _simulation.network.path_length(unit.path)
+	var remaining := maxf(total - unit.path_travelled, 0.0)
+	var meters_per_minute := maxf(unit.effective_speed(), 1.0) * 1000.0 / 60.0
+	return remaining / meters_per_minute
+
+
 func _on_unit_selected(id: int) -> void:
 	_selected_unit_id = id
+	if _dispatch_panel != null:
+		_dispatch_panel.select_unit(id)
+	if _selected_incident_id >= 0:
+		_focus_tray_tab(_dispatch_panel)
 	if _management_panel != null and _management_panel.visible:
 		_open_management()
 	_refresh_hint()
 	_update_touch_actions()
+
+
+## Brings the matching tray tab forward on phones/tablets so the next step of
+## the call loop is always one tap away instead of hidden behind a tab.
+func _focus_tray_tab(panel: Control) -> void:
+	if _narrow_tabs == null or not _narrow_tabs.visible or panel == null:
+		return
+	var index := _narrow_tabs.get_tab_idx_from_control(panel)
+	if index >= 0 and _narrow_tabs.current_tab != index:
+		_narrow_tabs.current_tab = index
 
 
 func _on_money_changed(value: float) -> void:
@@ -637,13 +716,24 @@ func _on_delete_requested(slot: String) -> void:
 
 
 func _on_dispatch_requested(unit_ids: Array[int]) -> void:
-	if _selected_incident_id >= 0:
-		_simulation.dispatch_units(_selected_incident_id, unit_ids)
-		if _toasts != null and not unit_ids.is_empty():
-			_toasts.push("Unit dispatched", "info", 3.0)
-		_refresh_units()
-		_refresh_hint()
-		_update_touch_actions()
+	if _selected_incident_id < 0:
+		return
+	var dispatched := _simulation.dispatch_units(_selected_incident_id, unit_ids)
+	if dispatched:
+		if _toasts != null:
+			_toasts.push("Units dispatched", "info", 3.0)
+		_dispatch_panel.clear_selection()
+		_focus_tray_tab(_tactical_panel)
+		if _tutorial != null:
+			_tutorial.notify_action("dispatch_unit")
+	else:
+		if _toasts != null:
+			_toasts.push("No selected unit could respond", "warning", 3.5)
+	_refresh_units()
+	_refresh_hint()
+	_update_touch_actions()
+	if _simulation.incidents.has(_selected_incident_id):
+		_show_incident(_simulation.incidents[_selected_incident_id])
 
 
 func _on_patrol_requested(unit_id: int) -> void:
@@ -659,8 +749,14 @@ func _on_patrol_requested(unit_id: int) -> void:
 func _on_action_requested(action_id: String) -> void:
 	if _selected_incident_id < 0:
 		return
-	_simulation.perform_tactical_action(_selected_incident_id, action_id)
+	var result := _simulation.perform_tactical_action(_selected_incident_id, action_id)
 	_refresh_units()
+	if not result.is_empty():
+		var message := str(result.get("message", ""))
+		if not message.is_empty() and _toasts != null:
+			_toasts.push(message, "info" if bool(result.get("ok", false)) else "warning", 4.0)
+		if bool(result.get("ok", false)) and _tutorial != null:
+			_tutorial.notify_action("tactical_action")
 	if _simulation.incidents.has(_selected_incident_id):
 		_show_incident(_simulation.incidents[_selected_incident_id])
 	else:
@@ -703,9 +799,16 @@ func _on_dialogue_choice(index: int) -> void:
 	if _selected_incident_id < 0:
 		return
 	var node := _simulation.answer_call(_selected_incident_id, index)
+	# Dialogue choices can set flags that unlock tactical options; fold them
+	# into the incident so the simulation can see them.
+	if _simulation.incidents.has(_selected_incident_id):
+		var incident: Incident = _simulation.incidents[_selected_incident_id]
+		if incident.dialogue != null:
+			incident.flags.merge(incident.dialogue.flags(), true)
 	if node.is_empty() or _is_dialogue_finished(_selected_incident_id):
 		_dialogue_panel.close_panel()
 		_dialogue_panel.visible = false
+		_dialogue_incident_id = -1
 	else:
 		_dialogue_panel.show_call(str(node.get("text", "")), node.get("choices", []))
 
@@ -720,11 +823,21 @@ func _is_dialogue_finished(incident_id: int) -> bool:
 func _on_speed_changed(speed: float) -> void:
 	if _simulation.clock:
 		_simulation.clock.set_speed(speed)
+	# A speed press is also the "start the shift" gesture, so the suggested
+	# action in the hint always works.
+	if not _simulation.running and _simulation.clock != null and not _simulation.clock.paused:
+		_simulation.start()
+	if _touch_controls != null:
+		_touch_controls.set_paused(_simulation.clock != null and _simulation.clock.paused)
+	_refresh_hint()
 
 
 func _on_pause_toggled() -> void:
 	if _simulation.clock:
 		_simulation.clock.toggle_pause()
+	if _touch_controls != null:
+		_touch_controls.set_paused(_simulation.clock != null and _simulation.clock.paused)
+	_refresh_hint()
 
 
 func _refresh_incidents() -> void:
@@ -762,33 +875,58 @@ func _incident_row(incident: Incident) -> Dictionary:
 
 
 func _apply_layout() -> void:
-	var width := size.x
-	var mode := "wide"
-	if width < NARROW_WIDTH:
-		mode = "narrow"
-	elif width < WIDE_WIDTH:
-		mode = "medium"
+	var mode := MobileLayout.mode_for(size)
+	var dock := MobileLayout.panel_dock(mode)
+	var layout := _panel_mode(mode)
 	_place_toasts(mode)
-	if mode == _layout_mode:
-		return
-	_layout_mode = mode
-	for panel in [_incident_panel, _unit_panel, _dispatch_panel, _tactical_panel]:
-		panel.layout_mode_for_width(width)
-	_hud.layout_mode_for_width(width)
-	_hq_button.visible = mode != "narrow"
-	_save_button.visible = mode != "narrow"
-	_career_button.visible = mode != "narrow"
+	_place_dialogue(mode, dock)
+	var stacked := mode != "desktop"
 	if _touch_controls != null:
-		_touch_controls.set_touch_enabled(DisplayServer.is_touchscreen_available() or mode == "narrow")
-	if mode == "narrow":
-		_place_in_narrow_tabs()
-		if _touch_controls != null:
-			var tray := size.y * float(MobileLayout.panel_dock("phone_portrait")["tray_height_ratio"])
-			_touch_controls.set_bottom_margin(tray + 8.0)
+		_touch_controls.set_touch_enabled(
+			DisplayServer.is_touchscreen_available() or mode != "desktop"
+		)
+	if layout != _layout_mode or stacked != _stacked:
+		_layout_mode = layout
+		_stacked = stacked
+		_hq_button.visible = not stacked
+		_save_button.visible = not stacked
+		_career_button.visible = not stacked
+		if stacked:
+			_place_in_tabs(mode, dock)
+		else:
+			_place_in_columns(true)
 	else:
-		_place_in_columns(mode == "wide")
-		if _touch_controls != null:
+		_resize_tabs(mode, dock)
+	# Touch cluster margin follows the tray on every resize (rotation, keyboard).
+	if _touch_controls != null:
+		if stacked and mode == "phone_portrait":
+			_touch_controls.set_bottom_margin(_tray_height(dock) + 8.0)
+		else:
 			_touch_controls.set_bottom_margin(16.0)
+
+
+## Panel-internal density: phones portrait use the compact narrow widgets,
+## everything else in the tray uses medium, desktop uses the full layout.
+func _panel_mode(mode: String) -> String:
+	if mode == "desktop":
+		return "wide"
+	if mode == "phone_portrait":
+		return "narrow"
+	return "medium"
+
+
+func _tray_height(dock: Dictionary) -> float:
+	return clampf(size.y * float(dock.get("tray_height_ratio", 0.4)), 240.0, 560.0)
+
+
+func _sheet_width(_mode: String) -> float:
+	return clampf(size.x * 0.44, 300.0, 430.0)
+
+
+func _hud_height() -> float:
+	if _hud == null:
+		return 48.0
+	return maxf(_hud.size.y, 48.0)
 
 
 func _apply_content_scale() -> void:
@@ -866,13 +1004,15 @@ func _update_touch_actions() -> void:
 func _refresh_hint() -> void:
 	var hint := ""
 	if not _simulation.running:
-		hint = "Press a speed button to start the shift"
+		hint = "Tap a speed (1x) to start the shift"
+	elif _simulation.clock != null and _simulation.clock.paused:
+		hint = "Paused - tap II to continue"
 	elif _selected_incident_id >= 0 and _simulation.incidents.has(_selected_incident_id):
 		var incident: Incident = _simulation.incidents[_selected_incident_id]
-		if _selected_unit_id >= 0 and _simulation.units.has(_selected_unit_id):
-			hint = "Dispatch the unit - then use Tactical actions on scene"
-		elif incident.stage == "reported":
-			hint = "Pick a unit in Units, then press Dispatch"
+		if incident.stage == "reported":
+			hint = "Tick a unit in Dispatch, then press DISPATCH"
+		elif incident.stage == "dispatched":
+			hint = "Units en route - use Tactical when they arrive"
 		else:
 			hint = "Use Tactical actions to resolve the call"
 	elif _selected_unit_id >= 0:
@@ -889,12 +1029,40 @@ func _place_toasts(mode: String) -> void:
 		return
 	var toast_width := minf(ToastFeed.MAX_WIDTH, maxf(size.x - 24.0, 120.0))
 	var top := 64.0
-	if mode == "narrow" and _hud != null:
-		top = _hud.offset_bottom + 8.0
+	if mode != "desktop":
+		top = _hud_height() + 8.0
 	_toasts.offset_left = (size.x - toast_width) * 0.5
 	_toasts.offset_right = _toasts.offset_left + toast_width
 	_toasts.offset_top = top
 	_toasts.offset_bottom = top + 240.0
+
+
+## Keeps the call dialogue reachable and readable in every layout: a modal in
+## the middle on desktop, a sheet above the tray on phones, and over the map
+## next to the side tray in landscape.
+func _place_dialogue(mode: String, dock: Dictionary) -> void:
+	if _dialogue_panel == null:
+		return
+	_dialogue_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	if mode == "desktop":
+		var width := 440.0
+		var height := 280.0
+		_dialogue_panel.offset_left = (size.x - width) * 0.5
+		_dialogue_panel.offset_right = _dialogue_panel.offset_left + width
+		_dialogue_panel.offset_top = (size.y - height) * 0.5
+		_dialogue_panel.offset_bottom = _dialogue_panel.offset_top + height
+	elif mode == "phone_portrait":
+		var tray := _tray_height(dock)
+		_dialogue_panel.offset_left = 8.0
+		_dialogue_panel.offset_right = size.x - 8.0
+		_dialogue_panel.offset_bottom = size.y - tray - 8.0
+		_dialogue_panel.offset_top = _dialogue_panel.offset_bottom - clampf(size.y * 0.30, 210.0, 330.0)
+	else:
+		var sheet := _sheet_width(mode)
+		_dialogue_panel.offset_left = 8.0
+		_dialogue_panel.offset_right = maxf(size.x - sheet - 16.0, 260.0)
+		_dialogue_panel.offset_bottom = size.y - 8.0
+		_dialogue_panel.offset_top = _dialogue_panel.offset_bottom - clampf(size.y * 0.5, 200.0, 330.0)
 
 
 func _place_in_columns(wide: bool) -> void:
@@ -919,7 +1087,7 @@ func _place_in_columns(wide: bool) -> void:
 	_tactical_panel.custom_minimum_size = Vector2(0, 180)
 
 
-func _place_in_narrow_tabs() -> void:
+func _place_in_tabs(mode: String, dock: Dictionary) -> void:
 	_wide_layer.visible = false
 	if _narrow_tabs == null:
 		_narrow_tabs = TabContainer.new()
@@ -927,14 +1095,31 @@ func _place_in_narrow_tabs() -> void:
 		move_child(_narrow_tabs, _dialogue_panel.get_index())
 		_style_mobile_tabs()
 	_narrow_tabs.visible = true
-	_narrow_tabs.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	var tray := size.y * float(MobileLayout.panel_dock("phone_portrait")["tray_height_ratio"])
-	_narrow_tabs.offset_top = -tray
+	_resize_tabs(mode, dock)
 	_place(_incident_panel, _narrow_tabs)
 	_place(_unit_panel, _narrow_tabs)
 	_place(_dispatch_panel, _narrow_tabs)
 	_place(_tactical_panel, _narrow_tabs)
 	_place(_more_panel(), _narrow_tabs)
+
+
+## Docks the tab tray at the bottom on portrait phones and on the right for
+## landscape phones/tablets, so the map always keeps a usable area.
+func _resize_tabs(mode: String, dock: Dictionary) -> void:
+	if _narrow_tabs == null:
+		return
+	if mode == "phone_portrait":
+		_narrow_tabs.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		_narrow_tabs.offset_left = 0.0
+		_narrow_tabs.offset_right = 0.0
+		_narrow_tabs.offset_top = -_tray_height(dock)
+		_narrow_tabs.offset_bottom = 0.0
+	else:
+		_narrow_tabs.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
+		_narrow_tabs.offset_left = -_sheet_width(mode)
+		_narrow_tabs.offset_right = 0.0
+		_narrow_tabs.offset_top = _hud_height()
+		_narrow_tabs.offset_bottom = 0.0
 
 
 ## Large, thumb-friendly tabs for the phone tray.

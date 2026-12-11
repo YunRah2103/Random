@@ -27,48 +27,51 @@ const TITLE_FONT_SIZE_NARROW := 20
 const PROGRESS_HEIGHT := 4.0
 const ACTION_BUTTON_WIDTH := 96.0
 const BODY_MIN_HEIGHT := 64.0
-const BODY_MIN_HEIGHT_NARROW := 88.0
+const BODY_MIN_HEIGHT_NARROW := 48.0
 
 const DEFAULT_STEPS: Array[Dictionary] = [
 	{
 		"title": "Welcome to SIGNAL 112",
-		"text": "You are the dispatcher for a city's police, fire and ambulance services. Calls come in, you send units, and you make the tactical calls on scene. This short tour covers the basics.",
-		"hint": "Skip the tour at any time - you can replay it later from the help menu."
+		"text": "You dispatch police, fire and ambulance in one city. This short tour teaches the loop by doing: a call arrives, you send units, then you command them on scene.",
+		"hint": "Skip at any time - the tour will not block the game."
 	},
 	{
 		"title": "The city map",
-		"text": "The map shows roads, districts, incidents and units. Drag with the mouse or one finger to pan, use the wheel or a pinch to zoom, and click a marker to inspect it.",
-		"hint": "On touch screens one finger pans and two fingers pinch to zoom."
+		"text": "Roads, districts, calls and units live on the map. Drag with one finger or the mouse to pan, pinch or scroll to zoom, and tap a marker to inspect it.",
+		"hint": "Tap a call marker to open it."
 	},
 	{
 		"title": "Incoming calls",
-		"text": "Incidents arrive as emergency calls with branching dialogue. The caller may be panicked, vague about the address or hiding details; your replies set flags that change the incident's severity and required services.",
-		"hint": "Read every call carefully - a calm reply can reveal details the caller left out."
+		"text": "Calls arrive with branching dialogue. Your replies set flags that change severity and which services are needed.",
+		"hint": "Tap a call in the Calls tab or on the map to answer it.",
+		"action": "select_call"
 	},
 	{
 		"title": "Dispatching units",
-		"text": "Open an incident, pick the units you want to send and dispatch them. The nearest available unit usually arrives first, but service match and crew fatigue matter too.",
-		"hint": "Check distance, state and fatigue in the unit list before sending a crew."
+		"text": "In Dispatch, tick the units you want and press DISPATCH. The nearest unit usually arrives first, but service match and fatigue matter.",
+		"hint": "Open Dispatch, tick one unit and press DISPATCH.",
+		"action": "dispatch_unit"
 	},
 	{
 		"title": "Tactical actions",
-		"text": "Once units arrive on scene, the tactical panel unlocks actions for each service: pursue and cordon for police, spread control and rescue for fire, triage and transport for ambulance.",
-		"hint": "Danger keeps rising while you hesitate - act early to protect the crew and the public."
+		"text": "When units reach the scene, the Tactical tab unlocks actions per service: pursue and cordon for police, spread control and rescue for fire, triage and transport for ambulance.",
+		"hint": "Wait for arrival, open Tactical and run one action.",
+		"action": "tactical_action"
 	},
 	{
 		"title": "Headquarters",
-		"text": "Headquarters is where you spend money: recruit new crew, buy equipment and training, and manage your specialists. A better-equipped crew resolves incidents faster.",
-		"hint": "Recruitment and equipment cost money, and every deployed unit adds upkeep."
+		"text": "Headquarters spends your budget on crew, equipment, training and specialists. Better-equipped crews resolve incidents faster.",
+		"hint": "Recruitment and equipment cost money; deployed units add upkeep."
 	},
 	{
 		"title": "Patrols",
-		"text": "Between calls, set patrol routes for idle units. Patrolling units are already on the street, so they respond faster and can deter crime in the districts they cover.",
-		"hint": "Rest tired crews before a long patrol - fatigue slows them down."
+		"text": "Between calls, patrol idle units from the Units tab. Patrolling units are already on the street and respond faster.",
+		"hint": "Rest tired crews - fatigue slows them down."
 	},
 	{
 		"title": "Saving your shift",
-		"text": "Save your progress from the save menu at any time. Career progress, money and reputation carry over between shifts, so you can build your service city by city.",
-		"hint": "Load a save from the main menu and pick up exactly where you left off."
+		"text": "Save from the Saves menu at any time. Career progress, money and reputation carry over between shifts.",
+		"hint": "Load a save and pick up exactly where you left off."
 	}
 ]
 
@@ -80,6 +83,7 @@ var _has_money := false
 var _context := ""
 
 var _card: PanelContainer
+var _center: CenterContainer
 var _counter_label: Label
 var _title_label: Label
 var _meta_label: Label
@@ -95,20 +99,21 @@ func _build_ui() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	var overlay := ColorRect.new()
-	overlay.color = UiTheme.with_alpha(UiTheme.BACKGROUND, 0.9)
+	overlay.color = UiTheme.with_alpha(UiTheme.BACKGROUND, 0.55)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	# Never block the game: action-gated steps need the map and tray tappable.
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(overlay)
 
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(center)
+	_center = CenterContainer.new()
+	_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_center)
 
 	_card = PanelContainer.new()
 	_card.custom_minimum_size = Vector2(CARD_WIDTH, 0.0)
 	_card.mouse_filter = Control.MOUSE_FILTER_STOP
-	center.add_child(_card)
+	_center.add_child(_card)
 
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", UiTheme.SPACE_MD)
@@ -302,6 +307,8 @@ func _normalise_steps(source: Array[Dictionary]) -> Array[Dictionary]:
 			step["text"] = ""
 		if not step.has("hint"):
 			step["hint"] = ""
+		if not step.has("action"):
+			step["action"] = ""
 		result.append(step)
 	return result
 
@@ -328,10 +335,25 @@ func _render_step() -> void:
 	_title_label.text = str(step.get("title", ""))
 	_body_label.text = str(step.get("text", ""))
 	var hint := str(step.get("hint", "")).strip_edges()
-	_hint_label.text = ("Hint: %s" % hint) if not hint.is_empty() else ""
-	_hint_label.visible = not hint.is_empty()
+	var action := str(step.get("action", "")).strip_edges()
+	_hint_label.text = ("Now: %s" % hint) if not action.is_empty() else (("Hint: %s" % hint) if not hint.is_empty() else "")
+	_hint_label.visible = not _hint_label.text.is_empty()
 	_progress_bar.value = progress()
-	_next_button.text = "FINISH" if _index >= total - 1 else "NEXT"
+	if not action.is_empty():
+		_next_button.text = "DO THE ACTION"
+		_next_button.disabled = true
+	else:
+		_next_button.text = "FINISH" if _index >= total - 1 else "NEXT"
+
+
+## Called by the game shell when the player performs a core-loop action. If the
+## current tutorial step waits for that action, the tutorial advances itself.
+func notify_action(action_id: String) -> void:
+	if not _active:
+		return
+	var step := current_step()
+	if str(step.get("action", "")) == action_id:
+		next_step()
 
 
 func _apply_meta() -> void:
@@ -371,16 +393,33 @@ func _on_layout_mode_changed(mode: String) -> void:
 	var card_width := CARD_WIDTH
 	var padding_h := CARD_PADDING_H
 	var padding_v := CARD_PADDING_V
+	if _center != null:
+		# Keep the card over the map, clear of the HUD and the phone tray.
+		if narrow:
+			_center.offset_left = 8.0
+			_center.offset_right = -8.0
+			_center.offset_top = 112.0
+			_center.offset_bottom = -size.y * 0.40
+		elif mode == "medium":
+			_center.offset_left = 12.0
+			_center.offset_right = -size.x * 0.44 - 12.0
+			_center.offset_top = 118.0
+			_center.offset_bottom = -12.0
+		else:
+			_center.offset_left = 0.0
+			_center.offset_right = 0.0
+			_center.offset_top = 0.0
+			_center.offset_bottom = 0.0
 	if mode == "medium":
-		card_width = CARD_WIDTH_MEDIUM
+		card_width = clampf(size.x * 0.5 - 24.0, 300.0, CARD_WIDTH_MEDIUM)
 		padding_h = 24
 		padding_v = 24
 	elif narrow:
-		var available := size.x - 24.0
+		var available := size.x - 16.0
 		var target := available if available > 0.0 else CARD_WIDTH_NARROW_MAX
 		card_width = clampf(target, CARD_WIDTH_NARROW_MIN, CARD_WIDTH_NARROW_MAX)
 		padding_h = 16
-		padding_v = 16
+		padding_v = 14
 	_card.custom_minimum_size.x = card_width
 	_card.add_theme_stylebox_override(
 		"panel",
@@ -390,7 +429,7 @@ func _on_layout_mode_changed(mode: String) -> void:
 		"font_size", TITLE_FONT_SIZE_NARROW if narrow else TITLE_FONT_SIZE
 	)
 	_body_label.add_theme_font_size_override(
-		"font_size", UiTheme.FONT_SIZE_SM if narrow else UiTheme.FONT_SIZE_MD
+		"font_size", 14 if narrow else UiTheme.FONT_SIZE_MD
 	)
 	_body_label.custom_minimum_size.y = BODY_MIN_HEIGHT_NARROW if narrow else BODY_MIN_HEIGHT
 	_hint_label.add_theme_font_size_override(

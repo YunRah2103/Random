@@ -447,6 +447,13 @@ func _on_close_pressed() -> void:
 	visible = false
 
 
+## Android back / Escape closes the save menu like the CLOSE button.
+func _unhandled_key_input(event: InputEvent) -> void:
+	if visible and event.is_action_pressed("ui_cancel"):
+		_on_close_pressed()
+		accept_event()
+
+
 func _on_layout_mode_changed(mode: String) -> void:
 	if _card == null:
 		return

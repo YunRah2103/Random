@@ -31,25 +31,25 @@ const ROAD_DRAW_ORDER: Array[String] = [
 const ROAD_STYLES: Dictionary = {
 	"motorway": {"color": Color(0.98, 0.64, 0.32), "width": 26.0},
 	"trunk": {"color": Color(0.95, 0.69, 0.38), "width": 22.0},
-	"primary": {"color": Color(0.92, 0.76, 0.46), "width": 18.0},
-	"secondary": {"color": Color(0.84, 0.73, 0.55), "width": 14.5},
-	"tertiary": {"color": Color(0.76, 0.72, 0.60), "width": 11.5},
-	"residential": {"color": Color(0.50, 0.56, 0.67), "width": 7.5},
-	"unclassified": {"color": Color(0.46, 0.52, 0.62), "width": 8.5},
-	"living_street": {"color": Color(0.42, 0.58, 0.50), "width": 6.0},
-	"service": {"color": Color(0.30, 0.35, 0.43), "width": 3.6},
+	"primary": {"color": Color(0.94, 0.78, 0.48), "width": 18.0},
+	"secondary": {"color": Color(0.86, 0.75, 0.57), "width": 14.5},
+	"tertiary": {"color": Color(0.78, 0.74, 0.62), "width": 11.5},
+	"residential": {"color": Color(0.56, 0.62, 0.73), "width": 10.0},
+	"unclassified": {"color": Color(0.52, 0.58, 0.69), "width": 11.0},
+	"living_street": {"color": Color(0.48, 0.63, 0.55), "width": 7.5},
+	"service": {"color": Color(0.40, 0.46, 0.56), "width": 6.0},
 }
 
 const CASING_COLOR := Color(0.010, 0.014, 0.022)
 const CASING_EXTRA_WIDTH := 3.0
 
-const BUILDING_FLAT_COLOR := Color(0.120, 0.140, 0.190)
-const BUILDING_OUTLINE_COLOR := Color(0.220, 0.260, 0.340)
+const BUILDING_FLAT_COLOR := Color(0.160, 0.180, 0.235)
+const BUILDING_OUTLINE_COLOR := Color(0.300, 0.340, 0.420)
 const BUILDING_PALETTE: Array[Color] = [
-	Color(0.125, 0.145, 0.195),
-	Color(0.140, 0.160, 0.210),
-	Color(0.150, 0.170, 0.225),
-	Color(0.115, 0.135, 0.180),
+	Color(0.160, 0.180, 0.235),
+	Color(0.175, 0.195, 0.250),
+	Color(0.190, 0.210, 0.265),
+	Color(0.150, 0.170, 0.220),
 ]
 const BUILDING_OUTLINE_WIDTH := 1.0
 

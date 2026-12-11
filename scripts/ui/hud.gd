@@ -167,24 +167,29 @@ func _on_layout_mode_changed(mode: String) -> void:
 	var goal_width := 180.0
 	if mode == "medium":
 		clock_size = UiTheme.FONT_SIZE_LG
-		value_size = UiTheme.FONT_SIZE_MD + 2
-		goal_width = 120.0
+		value_size = UiTheme.FONT_SIZE_LG
+		goal_width = 140.0
 	elif mode == "narrow":
-		clock_size = 16
-		value_size = 16
-		goal_width = 100.0
+		clock_size = 18
+		value_size = 18
+		goal_width = 90.0
 	_clock_label.add_theme_font_size_override("font_size", clock_size)
 	_money_label.add_theme_font_size_override("font_size", value_size)
 	_reputation_label.add_theme_font_size_override("font_size", value_size)
 	_goal_bar.custom_minimum_size.x = goal_width
 
-	if mode == "narrow":
+	# The 8x speed is a desktop convenience; phones keep a single compact row.
+	var fast_button: Button = _speed_button_by_value.get(8.0)
+	if fast_button != null:
+		fast_button.visible = mode != "narrow"
+
+	if mode != "wide":
 		if _speed_buttons.get_parent() != _speed_row:
 			_speed_buttons.reparent(_speed_row, false)
 		if _hint_label.get_parent() != _speed_row:
 			_hint_label.reparent(_speed_row, false)
 		_speed_row.move_child(_hint_label, 0)
-		_hint_label.add_theme_font_size_override("font_size", 13)
+		_hint_label.add_theme_font_size_override("font_size", 14)
 		_speed_row.visible = true
 		_set_bar_height(BAR_HEIGHT_STACKED)
 	else:

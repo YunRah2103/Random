@@ -6,7 +6,7 @@ extends Control
 ## `_on_layout_mode_changed()` to adapt to wide / medium / narrow widths.
 ## Widgets are built entirely in code so no .tscn or external asset is needed.
 
-const MIN_TOUCH_SIZE := 44.0
+const MIN_TOUCH_SIZE := 48.0
 const WIDE_MIN_WIDTH := 1100.0
 const MEDIUM_MIN_WIDTH := 720.0
 
@@ -83,6 +83,12 @@ func _separator() -> ColorRect:
 	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return line
+
+
+## Minimum height for an interactive row or button in the current layout.
+## Phones (narrow layout) get the larger 56 px target from the mobile policy.
+func _touch_height(base: float = 0.0) -> float:
+	return maxf(base, 56.0 if is_narrow() else MIN_TOUCH_SIZE)
 
 
 func _spacer() -> Control:

@@ -11,6 +11,10 @@ const TABLET_MIN_WIDTH := 720.0
 ## Phones are laid out around this logical width by the shell's content scale
 ## so 14-16 px text and 44-56 px touch targets stay physically readable.
 const PHONE_LOGICAL_WIDTH := 480.0
+## Landscape phones/tablets are laid out around this logical width instead.
+const LANDSCAPE_LOGICAL_WIDTH := 720.0
+## Design size from project.godot; used to derive the stretch scale.
+const BASE_VIEWPORT := Vector2(1280.0, 720.0)
 const TAB_MIN_HEIGHT := 56.0
 const TOP_BAR_HEIGHT := 48.0
 const DESKTOP_TOP_BAR_HEIGHT := 60.0
@@ -45,7 +49,7 @@ static func panel_dock(mode: String) -> Dictionary:
 		"bottom_tabs": phone or resolved == "tablet",
 		"top_bar_height": (TOP_BAR_HEIGHT if phone else DESKTOP_TOP_BAR_HEIGHT),
 		"side_width": 320.0 if resolved == "desktop" else 280.0,
-		"tray_height_ratio": 0.42 if portrait else (0.34 if phone else 0.40),
+		"tray_height_ratio": 0.40 if portrait else (0.34 if phone else 0.36),
 		"sheet": phone,
 	}
 
@@ -104,19 +108,24 @@ static func sheet_rect(viewport: Vector2, ratio: float, mode: String = "phone_po
 	return Rect2(0.0, maxf(top, bar), viewport.x, maxf(height, 0.0))
 
 
-## Content scale factor that keeps phone layouts at PHONE_LOGICAL_WIDTH.
-## Returns 1.0 for desktop-sized windows.
+## Content scale factor that keeps phone layouts at their logical width.
+##
+## The project stretches a 1280x720 design into the window, which shrinks text
+## on small screens; this factor cancels that shrink so portrait phones get
+## ~480 and landscape phones/tablets ~720 logical pixels. Desktop-sized
+## windows keep 1.0.
 static func content_scale_factor(window_size: Vector2) -> float:
 	if window_size.x <= 0.0 or window_size.y <= 0.0:
 		return 1.0
-	if window_size.y > window_size.x:
-		# Portrait phone: keep ~480 logical px of width.
-		if window_size.x < TABLET_MIN_WIDTH:
-			return clampf(1280.0 / PHONE_LOGICAL_WIDTH, 1.0, 4.0)
+	if window_size.x >= DESKTOP_MIN_WIDTH and window_size.y >= 600.0:
 		return 1.0
-	if window_size.x < TABLET_MIN_WIDTH:
-		return clampf(1280.0 / 640.0, 1.0, 4.0)
-	return 1.0
+	var stretch := minf(window_size.x / BASE_VIEWPORT.x, window_size.y / BASE_VIEWPORT.y)
+	if stretch <= 0.0:
+		return 1.0
+	var portrait := window_size.y > window_size.x
+	var target_width := PHONE_LOGICAL_WIDTH if portrait else LANDSCAPE_LOGICAL_WIDTH
+	var factor := window_size.x / (target_width * stretch)
+	return clampf(factor, 1.0, 4.0)
 
 
 static func _valid_mode(mode: String) -> String:

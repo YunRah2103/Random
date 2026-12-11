@@ -132,8 +132,7 @@ func _make_row(row: Dictionary) -> Button:
 	district.clip_text = true
 	district.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	meta.add_child(district)
-	if not is_narrow():
-		meta.add_child(_label(_pretty_stage(stage), _meta_size(), _stage_color(stage)))
+	meta.add_child(_label(_pretty_stage(stage), _meta_size(), _stage_color(stage)))
 
 	var right := VBoxContainer.new()
 	right.alignment = BoxContainer.ALIGNMENT_CENTER

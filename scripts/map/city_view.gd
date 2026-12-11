@@ -39,6 +39,9 @@ func show_city(city_data: CityMapData) -> void:
 	city = city_data
 	renderer.set_city(city)
 	camera.setup(city.bounds, _map_size())
+	# The fitted overview is an unreadable speck on a phone; start at a
+	# working zoom so roads, labels and units are legible immediately.
+	camera.focus_readable()
 	_on_camera_changed()
 	city_loaded.emit(city)
 

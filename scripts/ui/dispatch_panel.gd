@@ -7,8 +7,10 @@ signal dispatch_requested(unit_ids: Array[int])
 var _incident: Dictionary = {}
 var _available: Array[Dictionary] = []
 var _checkboxes: Dictionary = {}
+var _checked: Dictionary = {}
 var _title_label: Label
 var _meta_label: Label
+var _status_label: Label
 var _stripe: ColorRect
 var _units_box: VBoxContainer
 var _selection_label: Label
@@ -56,6 +58,10 @@ func _build_ui() -> void:
 	_meta_label = _label("Select an incident to dispatch units.", UiTheme.FONT_SIZE_XS, UiTheme.MUTED)
 	_meta_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	summary_text.add_child(_meta_label)
+
+	_status_label = _label("", UiTheme.FONT_SIZE_XS, UiTheme.WARNING)
+	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	root.add_child(_status_label)
 
 	var units_header := HBoxContainer.new()
 	units_header.add_theme_constant_override("separation", UiTheme.SPACE_SM)
@@ -108,18 +114,47 @@ func set_incident(row: Dictionary) -> void:
 
 func set_available(rows: Array[Dictionary]) -> void:
 	_available.clear()
+	var present := {}
 	for row in rows:
 		_available.append(row.duplicate())
+		present[int(row.get("id", 0))] = true
+	# Keep the player's ticks across the frequent simulation-driven rebuilds,
+	# but drop units that are no longer available.
+	for id in _checked.keys():
+		if not present.has(id):
+			_checked.erase(id)
 	if _units_box == null:
 		return
 	_rebuild_units()
 
 
+## Ticks the checkbox for one unit (used when the unit is picked on the map or
+## in the Units list), without emitting the dispatch signal.
+func select_unit(id: int) -> void:
+	if not _checkboxes.has(id):
+		return
+	var checkbox: CheckBox = _checkboxes[id]
+	checkbox.set_pressed_no_signal(true)
+	_checked[id] = true
+	_update_selection()
+
+
+func selected_unit_ids() -> Array[int]:
+	return _selected_ids()
+
+
 func clear_selection() -> void:
+	_checked.clear()
 	for key in _checkboxes:
 		var checkbox: CheckBox = _checkboxes[key]
 		checkbox.set_pressed_no_signal(false)
 	_update_selection()
+
+
+## Assigned units / ETA line shown between the summary and the unit list.
+func set_status(text: String) -> void:
+	if _status_label != null:
+		_status_label.text = text
 
 
 func _rebuild_units() -> void:
@@ -133,11 +168,12 @@ func _rebuild_units() -> void:
 		var checkbox := CheckBox.new()
 		checkbox.text = _unit_label(row)
 		checkbox.clip_text = true
-		checkbox.custom_minimum_size = Vector2(0.0, MIN_TOUCH_SIZE)
+		checkbox.custom_minimum_size = Vector2(0.0, _touch_height())
 		checkbox.focus_mode = Control.FOCUS_ALL
 		checkbox.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		checkbox.add_theme_font_size_override("font_size", _checkbox_font_size())
 		checkbox.add_theme_color_override("font_pressed_color", UiTheme.service_color(service))
+		checkbox.set_pressed_no_signal(_checked.has(id))
 		checkbox.toggled.connect(_on_unit_toggled.bind(id))
 		_units_box.add_child(checkbox)
 		_checkboxes[id] = checkbox
@@ -207,7 +243,11 @@ func _selected_ids() -> Array[int]:
 	return ids
 
 
-func _on_unit_toggled(_pressed: bool, _id: int) -> void:
+func _on_unit_toggled(pressed: bool, id: int) -> void:
+	if pressed:
+		_checked[id] = true
+	else:
+		_checked.erase(id)
 	_update_selection()
 
 
@@ -230,5 +270,5 @@ func _on_layout_mode_changed(mode: String) -> void:
 
 func _checkbox_font_size() -> int:
 	if is_narrow():
-		return 10
+		return 14
 	return UiTheme.FONT_SIZE_SM

@@ -16,13 +16,13 @@ extends Node2D
 const ROAD_STYLES: Dictionary = {
 	"motorway": {"color": Color(0.98, 0.64, 0.32), "width": 26.0},
 	"trunk": {"color": Color(0.95, 0.69, 0.38), "width": 22.0},
-	"primary": {"color": Color(0.92, 0.76, 0.46), "width": 18.0},
-	"secondary": {"color": Color(0.84, 0.73, 0.55), "width": 14.5},
-	"tertiary": {"color": Color(0.76, 0.72, 0.60), "width": 11.5},
-	"residential": {"color": Color(0.50, 0.56, 0.67), "width": 7.5},
-	"unclassified": {"color": Color(0.46, 0.52, 0.62), "width": 8.5},
-	"living_street": {"color": Color(0.42, 0.58, 0.50), "width": 6.0},
-	"service": {"color": Color(0.30, 0.35, 0.43), "width": 3.6},
+	"primary": {"color": Color(0.94, 0.78, 0.48), "width": 18.0},
+	"secondary": {"color": Color(0.86, 0.75, 0.57), "width": 14.5},
+	"tertiary": {"color": Color(0.78, 0.74, 0.62), "width": 11.5},
+	"residential": {"color": Color(0.56, 0.62, 0.73), "width": 10.0},
+	"unclassified": {"color": Color(0.52, 0.58, 0.69), "width": 11.0},
+	"living_street": {"color": Color(0.48, 0.63, 0.55), "width": 7.5},
+	"service": {"color": Color(0.40, 0.46, 0.56), "width": 6.0},
 }
 const DEFAULT_ROAD_CLASS := "residential"
 const MAJOR_ROAD_CLASSES: Array[String] = ["motorway", "trunk", "primary", "secondary", "tertiary"]
@@ -41,21 +41,31 @@ const ROAD_DRAW_ORDER: Array[String] = [
 const MAX_QUALITY := 2
 const CASING_EXTRA_WIDTH := 3.0
 
-const BACKGROUND_COLOR := Color(0.035, 0.045, 0.065)
-const CASING_COLOR := Color(0.010, 0.014, 0.022)
-const BUILDING_FLAT_COLOR := Color(0.120, 0.140, 0.190)
-const BUILDING_OUTLINE_COLOR := Color(0.220, 0.260, 0.340)
+const BACKGROUND_COLOR := Color(0.055, 0.066, 0.090)
+const CASING_COLOR := Color(0.012, 0.016, 0.026)
+const BUILDING_FLAT_COLOR := Color(0.160, 0.180, 0.235)
+const BUILDING_OUTLINE_COLOR := Color(0.300, 0.340, 0.420)
 const BUILDING_PALETTE: Array[Color] = [
-	Color(0.125, 0.145, 0.195),
-	Color(0.140, 0.160, 0.210),
-	Color(0.150, 0.170, 0.225),
-	Color(0.115, 0.135, 0.180),
+	Color(0.160, 0.180, 0.235),
+	Color(0.175, 0.195, 0.250),
+	Color(0.190, 0.210, 0.265),
+	Color(0.150, 0.170, 0.220),
 ]
-const LABEL_COLOR := Color(0.78, 0.84, 0.95, 0.55)
+const LABEL_COLOR := Color(0.82, 0.87, 0.96, 0.90)
 const LABEL_SHADOW_COLOR := Color(0.01, 0.015, 0.03, 0.85)
 const LABEL_FONT_SIZE := 36
 ## Screen-space label height kept constant while zooming (world size adapts).
-const LABEL_SCREEN_PIXELS := 13.0
+const LABEL_SCREEN_PIXELS := 15.0
+
+## Road-name labels: only the big streets, only when zoomed in enough to read
+## them, and spaced out so a dense city stays legible.
+const ROAD_LABEL_MIN_ZOOM := 0.30
+const ROAD_LABEL_SCREEN_PIXELS := 11.0
+const ROAD_LABEL_MAX := 18
+const ROAD_LABEL_SPACING_PX := 90.0
+const ROAD_LABEL_COLOR := Color(0.74, 0.80, 0.90, 0.85)
+const ROAD_LABEL_CLASSES: Array[String] = ["trunk", "primary", "secondary", "tertiary"]
+const DISTRICT_AREA_COLOR := Color(0.30, 0.45, 0.80, 0.10)
 
 ## World rectangle currently visible; fed by CityView from the camera.
 var _view_rect := Rect2(-100000.0, -100000.0, 200000.0, 200000.0)
@@ -157,6 +167,7 @@ func _draw() -> void:
 	_draw_background(view)
 	_draw_meshes(view)
 	_draw_district_labels(view)
+	_draw_road_labels(view)
 
 
 func _draw_background(view: Rect2) -> void:
@@ -191,10 +202,15 @@ func _draw_district_labels(view: Rect2) -> void:
 	if font == null:
 		return
 	var font_size := _label_font_size()
+	var zoom := _zoom()
 	for district in _city.districts:
 		var center: Vector2 = district["center"]
 		if not view.has_point(center):
 			continue
+		# A faint ring, not a filled disc, so roads stay readable underneath.
+		var radius := float(district.get("radius", 0.0))
+		if radius > 0.0:
+			draw_arc(center, radius, 0.0, TAU, 48, DISTRICT_AREA_COLOR, maxf(2.0 / zoom, 0.5))
 		var text := str(district["name"]).to_upper()
 		var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 		var origin := center - Vector2(text_size.x * 0.5, 0.0)
@@ -211,14 +227,73 @@ func _draw_district_labels(view: Rect2) -> void:
 		draw_string(font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, LABEL_COLOR)
 
 
+## Labels the major streets at their midpoint. Labels are de-duplicated by
+## name and spaced in screen space, so dense downtowns stay readable; the
+## whole pass only runs on camera changes, not every frame.
+func _draw_road_labels(view: Rect2) -> void:
+	if _city.roads.is_empty():
+		return
+	var zoom := _zoom()
+	if zoom < ROAD_LABEL_MIN_ZOOM:
+		return
+	var font := ThemeDB.fallback_font
+	if font == null:
+		return
+	var font_size := clampi(roundi(ROAD_LABEL_SCREEN_PIXELS / zoom), 8, 160)
+	var spacing_world := ROAD_LABEL_SPACING_PX / zoom
+	var placed: Array[Vector2] = []
+	var seen := {}
+	var drawn := 0
+	for road_class in ROAD_LABEL_CLASSES:
+		for road in _city.roads:
+			if str(road.get("class", "")) != road_class:
+				continue
+			var road_name := str(road.get("name", "")).strip_edges()
+			if road_name.is_empty() or seen.has(road_name):
+				continue
+			var points: PackedVector2Array = road["points"]
+			if points.size() < 2:
+				continue
+			var middle := points[points.size() / 2]
+			if not view.has_point(middle):
+				continue
+			var blocked := false
+			for other in placed:
+				if middle.distance_to(other) < spacing_world:
+					blocked = true
+					break
+			if blocked:
+				continue
+			seen[road_name] = true
+			placed.append(middle)
+			var text_size := font.get_string_size(road_name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+			var origin := middle - Vector2(text_size.x * 0.5, -font_size * 0.35)
+			draw_string(
+				font,
+				origin + Vector2(1.0 / zoom, 1.0 / zoom),
+				road_name,
+				HORIZONTAL_ALIGNMENT_LEFT,
+				-1,
+				font_size,
+				LABEL_SHADOW_COLOR
+			)
+			draw_string(font, origin, road_name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ROAD_LABEL_COLOR)
+			drawn += 1
+			if drawn >= ROAD_LABEL_MAX:
+				return
+
+
+func _zoom() -> float:
+	var camera := get_parent() as MapCamera
+	if camera == null:
+		return 1.0
+	return maxf(camera.zoom_level(), 0.0001)
+
+
 ## Keeps district labels at a readable screen size at every zoom level by
 ## converting the constant screen-space height into world metres.
 func _label_font_size() -> int:
-	var zoom := 1.0
-	var camera := get_parent() as MapCamera
-	if camera != null:
-		zoom = maxf(camera.zoom_level(), 0.0001)
-	return clampi(roundi(LABEL_SCREEN_PIXELS / zoom), 20, 240)
+	return clampi(roundi(LABEL_SCREEN_PIXELS / _zoom()), 20, 240)
 
 
 func _request_redraw() -> void:

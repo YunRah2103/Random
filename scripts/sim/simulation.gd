@@ -90,7 +90,7 @@ func setup(city_data: CityMapData, difficulty_id: String = "normal", seed_value:
 	dispatch = DispatchEngine.new(network, units)
 	economy.set_unit_upkeep(25.0, units.size())
 	economy.income_per_hour = 120.0
-	_spawn_countdown = 8.0
+	_spawn_countdown = 2.0
 	return network.is_built()
 
 

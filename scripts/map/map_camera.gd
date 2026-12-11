@@ -28,6 +28,11 @@ const TOUCH_PAN_GESTURE_SCALE := 12.0
 const TAP_SLOP := 18.0
 ## Seconds a stationary touch must last to count as a long press.
 const LONG_PRESS_SECONDS := 0.5
+## The default view zooms in until the smaller screen side spans ~750 m, so
+## roads, unit labels and road names are readable instead of a tiny overview.
+const READABLE_METERS_PER_SHORT_SIDE := 750.0
+const READABLE_ZOOM_MIN := 0.35
+const READABLE_ZOOM_MAX := 0.80
 
 var bounds: Rect2 = Rect2(0.0, 0.0, 1000.0, 1000.0)
 var viewport_size: Vector2 = Vector2(1280.0, 720.0)
@@ -59,6 +64,25 @@ func fit_to_bounds() -> void:
 	_zoom = clampf(_fit_zoom(), MIN_ZOOM, MAX_ZOOM)
 	scale = Vector2(_zoom, _zoom)
 	position = viewport_size * 0.5 - bounds.get_center() * _zoom
+	_clamp_position()
+	view_changed.emit()
+
+
+## Zooms in from the fitted overview to a readable working level, centred on
+## the city. An explicit [param target_zoom] overrides the viewport-derived
+## default (used by tests). Never zooms out past the fitted view.
+func focus_readable(target_zoom: float = -1.0) -> void:
+	var readable := target_zoom
+	if readable <= 0.0:
+		readable = minf(viewport_size.x, viewport_size.y) / READABLE_METERS_PER_SHORT_SIDE
+	readable = clampf(readable, READABLE_ZOOM_MIN, READABLE_ZOOM_MAX)
+	readable = clampf(readable, _min_zoom(), MAX_ZOOM)
+	if readable <= _zoom + 0.0001:
+		return
+	_zoom = readable
+	scale = Vector2(_zoom, _zoom)
+	position = viewport_size * 0.5 - bounds.get_center() * _zoom
+	_auto_fit = false
 	_clamp_position()
 	view_changed.emit()
 

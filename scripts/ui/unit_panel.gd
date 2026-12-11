@@ -122,6 +122,7 @@ func _rebuild() -> void:
 		_list.add_child(empty)
 	_count_label.text = "%d" % filtered.size()
 	_apply_selection()
+	_refresh_patrol_button()
 
 
 func _make_row(row: Dictionary) -> Button:
