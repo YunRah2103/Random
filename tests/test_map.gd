@@ -180,3 +180,85 @@ func test_load_bundled_city() -> String:
 		if str(district["name"]).is_empty():
 			return "district without a name"
 	return ""
+
+
+## The optional water/park layers survive a parse -> serialise round trip.
+func test_city_round_trip_with_areas_and_rivers() -> String:
+	var city := CityMapData.generate_synthetic(3, Vector2(600.0, 500.0))
+	if city.areas.is_empty():
+		return "the synthetic city should include areas"
+	if city.rivers.is_empty():
+		return "the synthetic city should include a river"
+	var restored := CityMapData.from_dict(city.to_dict())
+	if restored.areas.size() != city.areas.size():
+		return "areas changed on round trip: %d vs %d" % [restored.areas.size(), city.areas.size()]
+	if restored.rivers.size() != city.rivers.size():
+		return "rivers changed on round trip: %d vs %d" % [restored.rivers.size(), city.rivers.size()]
+	if str(restored.areas[0]["kind"]) != str(city.areas[0]["kind"]):
+		return "area kind changed on round trip"
+	if not restored.rivers[0]["points"][0].is_equal_approx(city.rivers[0]["points"][0]):
+		return "river geometry changed on round trip"
+	if not is_equal_approx(float(restored.rivers[0]["width"]), float(city.rivers[0]["width"])):
+		return "river width changed on round trip"
+	return ""
+
+
+## Older extracts have no areas/rivers; they must parse and stay lean.
+func test_legacy_city_without_optional_layers() -> String:
+	var legacy := CityMapData.from_dict({
+		"id": "legacy",
+		"display_name": "Legacy",
+		"bounds": {"x": 0, "y": 0, "w": 100, "h": 100},
+		"roads": [],
+		"buildings": [],
+		"districts": [],
+	})
+	if not legacy.areas.is_empty() or not legacy.rivers.is_empty():
+		return "a legacy extract should parse with empty optional layers"
+	var payload := legacy.to_dict()
+	if payload.has("areas") or payload.has("rivers"):
+		return "an extract without optional layers should not serialise them"
+	return ""
+
+
+func test_area_style_lookup() -> String:
+	var water := MapRenderer.area_style("water")
+	var park := MapRenderer.area_style("park")
+	if water["color"] == park["color"]:
+		return "water and park should have distinct colours"
+	if MapRenderer.area_style("hovercraft") != MapRenderer.area_style(MapRenderer.DEFAULT_AREA_KIND):
+		return "unknown area kinds should fall back to the default style"
+	return ""
+
+
+## River labels sit at the halfway point of the course, by length.
+func test_polyline_midpoint() -> String:
+	var line := PackedVector2Array([Vector2.ZERO, Vector2(100.0, 0.0)])
+	if not MapRenderer._polyline_midpoint(line).is_equal_approx(Vector2(50.0, 0.0)):
+		return "midpoint of a straight line should be its centre, got %s" % MapRenderer._polyline_midpoint(line)
+	var bent := PackedVector2Array([
+		Vector2(0.0, 0.0), Vector2(10.0, 0.0), Vector2(10.0, 10.0), Vector2(20.0, 10.0),
+	])
+	if not MapRenderer._polyline_midpoint(bent).is_equal_approx(Vector2(10.0, 5.0)):
+		return "midpoint should walk by length, got %s" % MapRenderer._polyline_midpoint(bent)
+	if not MapRenderer._polyline_midpoint(PackedVector2Array()).is_equal_approx(Vector2.ZERO):
+		return "an empty polyline has no midpoint"
+	var single := PackedVector2Array([Vector2(4.0, 7.0)])
+	if not MapRenderer._polyline_midpoint(single).is_equal_approx(Vector2(4.0, 7.0)):
+		return "a single point is its own midpoint"
+	return ""
+
+
+## Software rasterisers get normal quality; real GPUs get the full detail.
+func test_quality_for_adapter() -> String:
+	if MapRenderer.quality_for_adapter("llvmpipe (LLVM 21.1.8, 256 bits)") != 1:
+		return "llvmpipe should select normal quality"
+	if MapRenderer.quality_for_adapter("SwiftShader") != 1:
+		return "SwiftShader should select normal quality"
+	if MapRenderer.quality_for_adapter("Software Rasterizer") != 1:
+		return "generic software renderers should select normal quality"
+	if MapRenderer.quality_for_adapter("NVIDIA GeForce RTX 3060") != MapRenderer.MAX_QUALITY:
+		return "a hardware GPU should keep full quality"
+	if MapRenderer.quality_for_adapter("") != MapRenderer.MAX_QUALITY:
+		return "an unknown adapter should keep full quality"
+	return ""

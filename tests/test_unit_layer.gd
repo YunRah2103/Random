@@ -113,6 +113,26 @@ func test_heading_tick() -> String:
 	return ""
 
 
+## The three services must read apart by silhouette length and colour.
+func test_vehicle_art_is_distinct_per_service() -> String:
+	if UnitLayer.vehicle_length("fire") <= UnitLayer.vehicle_length("police"):
+		return "the fire truck should be longer than the police car"
+	if UnitLayer.vehicle_length("ambulance") <= UnitLayer.vehicle_length("police"):
+		return "the ambulance should be longer than the police car"
+	if UnitLayer.vehicle_length(" FIRE ") != UnitLayer.vehicle_length("fire"):
+		return "vehicle length lookup should trim and ignore case"
+	var police := UnitLayer.vehicle_palette("police")
+	var fire := UnitLayer.vehicle_palette("fire")
+	var ambulance := UnitLayer.vehicle_palette("ambulance")
+	if police["body"] == fire["body"] or fire["body"] == ambulance["body"] or police["body"] == ambulance["body"]:
+		return "each service should have a distinct body colour"
+	if police["light"] == fire["light"] or fire["light"] == ambulance["light"]:
+		return "each service should have a distinct emergency light colour"
+	if UnitLayer.vehicle_palette("coast_guard")["body"] != police["body"]:
+		return "unknown services should fall back to the police vehicle art"
+	return ""
+
+
 func test_set_units_and_selection() -> String:
 	var layer := UnitLayer.new()
 	if layer.selected_id() != -1:

@@ -27,6 +27,10 @@ const STAGE_COLORS: Dictionary = {
 const SELECTED_COLOR := Color(1.0, 0.90, 0.55)
 const LABEL_COLOR := Color(0.91, 0.94, 0.99, 0.95)
 const LABEL_SHADOW_COLOR := Color(0.01, 0.015, 0.03, 0.85)
+const LABEL_PLATE_COLOR := Color(0.024, 0.035, 0.055, 0.82)
+const GLYPH_COLOR := Color(1.0, 1.0, 1.0, 0.94)
+## Known incident kinds drawn as a glyph inside the marker.
+const KIND_GLYPHS: Array[String] = ["crime", "medical", "collision", "fire", "disaster", "protest", "major"]
 
 ## Target marker radius on screen (pixels), converted to world units per zoom.
 const MARKER_SCREEN_RADIUS := 15.0
@@ -150,6 +154,27 @@ func visible_row_count() -> int:
 	return visible_rows(_incidents, _view_rect).size()
 
 
+## Normalised glyph key for an incident kind; unknown kinds fall back to the
+## generic call marker.
+static func kind_glyph(kind: String) -> String:
+	var key := kind.strip_edges().to_lower()
+	if KIND_GLYPHS.has(key):
+		return key
+	match key:
+		"accident", "traffic":
+			return "collision"
+		"rescue", "hazmat":
+			return "disaster"
+		"riot", "crowd":
+			return "protest"
+		"shooting", "robbery", "assault":
+			return "crime"
+		"injury", "cardiac", "sick":
+			return "medical"
+		_:
+			return ""
+
+
 func _draw() -> void:
 	var radius := marker_radius(_zoom)
 	var font := ThemeDB.fallback_font
@@ -161,17 +186,82 @@ func _draw() -> void:
 		var ring := stage_color(str(row.get("stage", "reported")), severity)
 		var phase := _pulse_phase + float(int(row.get("id", 0)) % 7)
 		var alpha := pulse_alpha(phase)
+		# Expanding ping ring behind the marker.
+		var ping := fposmod(phase, TAU) / TAU
+		draw_arc(position, radius * (1.2 + ping * 1.3), 0.0, TAU, 28, Color(ring, (1.0 - ping) * 0.40), maxf(1.0, radius * 0.08), true)
 		draw_circle(position, radius * (1.5 + 0.35 * alpha), Color(ring, alpha * 0.30))
 		draw_circle(position, radius, fill.darkened(0.35))
-		draw_circle(position, radius * 0.55, Color(ring, 0.95))
-		draw_circle(position, radius * 0.22, Color(1.0, 1.0, 1.0, 0.92))
+		draw_arc(position, radius, 0.0, TAU, 28, Color(ring, 0.95), maxf(1.0, radius * 0.12), true)
+		draw_circle(position, radius * 0.58, Color(ring, 0.95))
+		_draw_glyph(kind_glyph(str(row.get("kind", ""))), position, radius)
 		if int(row.get("id", -1)) == _selected_id:
 			draw_arc(position, radius * 2.0, 0.0, TAU, 36, SELECTED_COLOR, maxf(1.5, 2.2 / _zoom), true)
+			draw_arc(position, radius * 2.35, 0.0, TAU, 36, Color(SELECTED_COLOR, 0.35), maxf(1.0, 1.2 / _zoom), true)
 			var title := str(row.get("title", "")).strip_edges()
 			if not title.is_empty():
-				var text_position := position + Vector2(radius * 2.5, radius * 0.6)
-				draw_string(font, text_position + Vector2(1.0, 1.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, LABEL_SHADOW_COLOR)
-				draw_string(font, text_position, title, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, LABEL_COLOR)
+				_draw_title_plate(position + Vector2(radius * 2.2, radius * 0.9), title, font, font_size)
+
+
+## White pictogram inside the marker disc, sized in marker-radius units.
+func _draw_glyph(kind: String, center: Vector2, radius: float) -> void:
+	var r := radius * 0.34
+	match kind:
+		"crime":
+			var shield := PackedVector2Array([
+				center + Vector2(0.0, -r), center + Vector2(r * 0.9, -r * 0.55),
+				center + Vector2(r * 0.7, r * 0.55), center + Vector2(0.0, r),
+				center + Vector2(-r * 0.7, r * 0.55), center + Vector2(-r * 0.9, -r * 0.55),
+			])
+			draw_colored_polygon(shield, GLYPH_COLOR)
+		"medical":
+			draw_rect(Rect2(center + Vector2(-r * 0.28, -r), Vector2(r * 0.56, r * 2.0)), GLYPH_COLOR)
+			draw_rect(Rect2(center + Vector2(-r, -r * 0.28), Vector2(r * 2.0, r * 0.56)), GLYPH_COLOR)
+		"collision":
+			draw_line(center + Vector2(-r * 0.8, -r * 0.8), center + Vector2(r * 0.8, r * 0.8), GLYPH_COLOR, maxf(r * 0.42, 1.0), true)
+			draw_line(center + Vector2(r * 0.8, -r * 0.8), center + Vector2(-r * 0.8, r * 0.8), GLYPH_COLOR, maxf(r * 0.42, 1.0), true)
+		"fire":
+			var flame := PackedVector2Array([
+				center + Vector2(0.0, -r * 1.05), center + Vector2(r * 0.72, r * 0.10),
+				center + Vector2(r * 0.30, r * 0.85), center + Vector2(0.0, r * 0.45),
+				center + Vector2(-r * 0.30, r * 0.85), center + Vector2(-r * 0.72, r * 0.10),
+			])
+			draw_colored_polygon(flame, GLYPH_COLOR)
+		"disaster":
+			var triangle := PackedVector2Array([
+				center + Vector2(0.0, -r), center + Vector2(r, r * 0.85), center + Vector2(-r, r * 0.85),
+			])
+			draw_colored_polygon(triangle, GLYPH_COLOR)
+			draw_line(center + Vector2(0.0, -r * 0.45), center + Vector2(0.0, r * 0.30), Color(0.12, 0.08, 0.04), maxf(r * 0.22, 1.0), true)
+			draw_circle(center + Vector2(0.0, r * 0.58), maxf(r * 0.15, 0.8), Color(0.12, 0.08, 0.04))
+		"protest":
+			for index in 3:
+				draw_circle(center + Vector2((float(index) - 1.0) * r * 0.70, r * 0.45), maxf(r * 0.24, 1.0), GLYPH_COLOR)
+			draw_arc(center + Vector2(0.0, r * 0.45), r * 0.85, PI, TAU, 12, GLYPH_COLOR, maxf(r * 0.20, 1.0), true)
+		"major":
+			var star := PackedVector2Array()
+			for index in 10:
+				var angle := -PI * 0.5 + TAU * float(index) / 10.0
+				var arm := r if index % 2 == 0 else r * 0.44
+				star.append(center + Vector2(cos(angle), sin(angle)) * arm)
+			draw_colored_polygon(star, GLYPH_COLOR)
+		_:
+			draw_circle(center, maxf(r * 0.55, 1.0), GLYPH_COLOR)
+
+
+## Dark plate with a severity-coloured edge behind a selected call title.
+func _draw_title_plate(baseline: Vector2, title: String, font: Font, font_size: int) -> void:
+	if font == null:
+		return
+	var text_size := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+	var pad := maxf(font_size * 0.28, 1.0)
+	var rect := Rect2(
+		baseline + Vector2(-pad, -font_size - pad * 0.35),
+		Vector2(text_size.x + pad * 2.0, font_size * 1.15 + pad * 0.7)
+	)
+	draw_rect(rect, LABEL_PLATE_COLOR)
+	draw_rect(Rect2(rect.position, Vector2(maxf(1.5 / _zoom, 0.5), rect.size.y)), SELECTED_COLOR)
+	draw_string(font, baseline + Vector2(1.0, 1.0) / _zoom, title, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, LABEL_SHADOW_COLOR)
+	draw_string(font, baseline, title, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, LABEL_COLOR)
 
 
 func _request_redraw() -> void:

@@ -25,6 +25,28 @@ func test_stage_color_falls_back_to_severity() -> String:
 	return ""
 
 
+## Incident kinds map onto the glyph vocabulary, with friendly aliases.
+func test_kind_glyph_mapping() -> String:
+	for kind in IncidentLayer.KIND_GLYPHS:
+		if IncidentLayer.kind_glyph(kind) != kind:
+			return "known kind '%s' should map to itself" % kind
+	if IncidentLayer.kind_glyph(" COLLISION ") != "collision":
+		return "kind lookup should trim and ignore case"
+	if IncidentLayer.kind_glyph("accident") != "collision":
+		return "accident should alias collision"
+	if IncidentLayer.kind_glyph("riot") != "protest":
+		return "riot should alias protest"
+	if IncidentLayer.kind_glyph("hazmat") != "disaster":
+		return "hazmat should alias disaster"
+	if IncidentLayer.kind_glyph("shooting") != "crime":
+		return "shooting should alias crime"
+	if IncidentLayer.kind_glyph("cardiac") != "medical":
+		return "cardiac should alias medical"
+	if not IncidentLayer.kind_glyph("mystery").is_empty():
+		return "unknown kinds should fall back to the generic marker"
+	return ""
+
+
 func test_marker_radius_scales_and_clamps() -> String:
 	var mid := IncidentLayer.marker_radius(0.5)
 	if not is_equal_approx(mid, IncidentLayer.MARKER_SCREEN_RADIUS / 0.5):

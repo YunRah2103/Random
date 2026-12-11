@@ -177,4 +177,63 @@ func test_style_tables_match_renderer() -> String:
 		return "major road class lists drifted"
 	if MapRenderer.CASING_EXTRA_WIDTH != MapMeshBaker.CASING_EXTRA_WIDTH:
 		return "casing width drifted"
+	if MapRenderer.AREA_STYLES.size() != MapMeshBaker.AREA_STYLES.size():
+		return "area style tables have different sizes"
+	for kind in MapRenderer.AREA_STYLES:
+		if not MapMeshBaker.AREA_STYLES.has(kind):
+			return "MapMeshBaker is missing area kind '%s'" % kind
+		if MapRenderer.AREA_STYLES[kind] != MapMeshBaker.AREA_STYLES[kind]:
+			return "area style drifted for kind '%s'" % kind
+	if MapRenderer.DEFAULT_AREA_KIND != MapMeshBaker.DEFAULT_AREA_KIND:
+		return "default area kind drifted"
 	return ""
+
+
+func test_parks_and_water_bake_from_synthetic_city() -> String:
+	var city := CityMapData.generate_synthetic(7, Vector2(800.0, 600.0))
+	if city.areas.is_empty() or city.rivers.is_empty():
+		return "the synthetic city should carry areas and a river"
+	var parks := MapMeshBaker.build_parks(city, 2)
+	var water := MapMeshBaker.build_water(city, 2)
+	if parks.get_surface_count() != 1:
+		return "expected one baked park surface, got %d" % parks.get_surface_count()
+	if water.get_surface_count() != 1:
+		return "expected one baked water surface, got %d" % water.get_surface_count()
+	if MapMeshBaker.count_triangles(parks) <= 0:
+		return "park mesh has no triangles"
+	if MapMeshBaker.count_triangles(water) <= 0:
+		return "water mesh has no triangles"
+	var empty := CityMapData.new()
+	if MapMeshBaker.build_parks(empty).get_surface_count() != 0:
+		return "an empty city should bake no park surface"
+	if MapMeshBaker.build_water(empty).get_surface_count() != 0:
+		return "an empty city should bake no water surface"
+	return ""
+
+
+func test_water_layer_includes_river_and_quality_outline() -> String:
+	var city := CityMapData.new()
+	city.areas.append({
+		"kind": "water",
+		"name": "Pond",
+		"points": PackedVector2Array([
+			Vector2(0.0, 0.0), Vector2(40.0, 0.0), Vector2(40.0, 40.0), Vector2(0.0, 40.0),
+		]),
+	})
+	var polygon_only := MapMeshBaker.count_triangles(MapMeshBaker.build_water(city, 0))
+	city.rivers.append({
+		"name": "River",
+		"width": 12.0,
+		"points": PackedVector2Array([Vector2(0.0, 60.0), Vector2(100.0, 60.0)]),
+	})
+	var with_river := MapMeshBaker.count_triangles(MapMeshBaker.build_water(city, 0))
+	if with_river <= polygon_only:
+		return "a river should add water triangles (%d vs %d)" % [with_river, polygon_only]
+	var outlined := MapMeshBaker.count_triangles(MapMeshBaker.build_water(city, 2))
+	if outlined <= with_river:
+		return "quality 2 should add banks/outlines (%d vs %d)" % [outlined, with_river]
+	var parks := MapMeshBaker.build_parks(city)
+	if parks.get_surface_count() != 0:
+		return "a water-only area must not appear on the park layer"
+	return ""
+

@@ -8,6 +8,7 @@ var _incident_layer: IncidentLayer
 var _day_night: DayNightLayer
 var _traffic_layer: TrafficVisuals
 var _weather_layer: WeatherLayer
+var _route_layer: RouteLayer
 var _hud: Hud
 var _incident_panel: IncidentPanel
 var _unit_panel: UnitPanel
@@ -80,6 +81,13 @@ func _has_autostart_arg() -> bool:
 	return false
 
 
+## GPU adapter name when the rendering server exposes it, "" otherwise.
+func _video_adapter_name() -> String:
+	if RenderingServer.has_method("get_video_adapter_name"):
+		return str(RenderingServer.call("get_video_adapter_name"))
+	return ""
+
+
 func _process(delta: float) -> void:
 	if _simulation.running:
 		_simulation.tick(delta)
@@ -120,8 +128,9 @@ func _build_ui() -> void:
 	_city_view.city_loaded.connect(_on_city_loaded)
 	add_child(_city_view)
 	# High quality costs one extra bake, not extra draw calls: outlines and
-	# casing are merged into the same two meshes.
-	_city_view.set_quality(2)
+	# casing are merged into the same meshes. Software rasterisers get normal
+	# quality instead because the extra triangle fill is their bottleneck.
+	_city_view.set_quality(MapRenderer.quality_for_adapter(_video_adapter_name()))
 	if _city_view.camera != null:
 		_day_night = DayNightLayer.new()
 		_day_night.name = "DayNightLayer"
@@ -132,6 +141,9 @@ func _build_ui() -> void:
 		_weather_layer = WeatherLayer.new()
 		_weather_layer.name = "WeatherLayer"
 		_city_view.camera.add_child(_weather_layer)
+		_route_layer = RouteLayer.new()
+		_route_layer.name = "RouteLayer"
+		_city_view.camera.add_child(_route_layer)
 		_incident_layer = IncidentLayer.new()
 		_incident_layer.name = "IncidentLayer"
 		_city_view.camera.add_child(_incident_layer)
@@ -827,6 +839,7 @@ func _update_unit_layer(delta: float) -> void:
 			"service": unit.service,
 			"state": unit.state,
 			"name": unit.unit_name,
+			"heading": _unit_heading(unit),
 		})
 	_unit_layer.set_zoom_level(_city_view.camera.zoom_level())
 	_unit_layer.set_view_rect(_city_view.camera.visible_world_rect())
@@ -845,12 +858,18 @@ func _update_unit_layer(delta: float) -> void:
 				"severity": incident.severity,
 				"title": incident.definition.title,
 				"stage": incident.stage,
+				"kind": incident.definition.kind,
 			})
 		_incident_layer.set_zoom_level(_city_view.camera.zoom_level())
 		_incident_layer.set_view_rect(_city_view.camera.visible_world_rect())
 		_incident_layer.set_incidents(incident_rows)
 		_incident_layer.set_selected(_selected_incident_id)
 		_incident_layer.advance(delta if _simulation.running else 0.0)
+	if _route_layer != null:
+		_route_layer.set_zoom_level(_city_view.camera.zoom_level())
+		_route_layer.set_view_rect(_city_view.camera.visible_world_rect())
+		_route_layer.set_routes(_route_rows())
+		_route_layer.advance(delta if _simulation.running else 0.0)
 	if _traffic_layer != null:
 		_traffic_layer.set_traffic(_simulation.traffic)
 		_traffic_layer.set_view_rect(_city_view.camera.visible_world_rect())
@@ -859,6 +878,51 @@ func _update_unit_layer(delta: float) -> void:
 		_weather_layer.set_weather(_simulation.traffic.weather, _simulation.traffic.weather_intensity)
 		_weather_layer.set_view_rect(_city_view.camera.visible_world_rect())
 		_weather_layer.advance(delta if _simulation.running else 0.0)
+
+
+## Direction the unit is travelling, in radians, from the path segment it is
+## currently on. NAN when the unit has no path (the marker then points north).
+func _unit_heading(unit: Unit) -> float:
+	if unit == null or _simulation.network == null or unit.path.size() < 2:
+		return NAN
+	var index := clampi(unit.path_index, 0, unit.path.size() - 2)
+	var from: Vector2 = _simulation.network.node_positions[unit.path[index]]
+	var to: Vector2 = _simulation.network.node_positions[unit.path[index + 1]]
+	if from.distance_to(to) <= 0.0001:
+		return NAN
+	return (to - from).angle()
+
+
+## Polyline routes for responding units, shown for the selected call or every
+## active response when nothing is selected. Capped so a busy shift stays cheap.
+func _route_rows() -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	if _simulation.network == null:
+		return rows
+	for unit in _simulation.units.values():
+		if rows.size() >= 8:
+			break
+		if unit.state != "en_route" and unit.state != "transporting":
+			continue
+		if _selected_incident_id >= 0 and unit.target_incident_id != _selected_incident_id:
+			continue
+		if unit.path.size() < 2:
+			continue
+		var points := PackedVector2Array([unit.position])
+		var start := clampi(unit.path_index, 0, unit.path.size() - 1)
+		var stop := mini(unit.path.size(), start + RouteLayer.MAX_POINTS)
+		for index in range(start, stop):
+			var node: Vector2 = _simulation.network.node_positions[unit.path[index]]
+			if points[points.size() - 1].distance_to(node) > 0.5:
+				points.append(node)
+		if points.size() < 2:
+			continue
+		rows.append({
+			"points": points,
+			"color": UiTheme.service_color(unit.service),
+			"active": unit.id == _selected_unit_id,
+		})
+	return rows
 
 
 func _on_dialogue_choice(index: int) -> void:

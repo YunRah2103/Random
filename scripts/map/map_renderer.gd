@@ -2,27 +2,27 @@ class_name MapRenderer
 extends Node2D
 ## Draws a CityMapData extract in world space (metres, y down).
 ##
-## [method set_city] bakes the extract into two merged ArrayMeshes (roads and
-## buildings) with [MapMeshBaker], so [method _draw] issues two draw_mesh()
-## commands instead of thousands of canvas commands. The building spatial index
-## is kept for [method building_candidates], and the visible rectangle still
-## culls district labels.
+## [method set_city] bakes the extract into merged ArrayMeshes (parks, water,
+## buildings and roads) with [MapMeshBaker], so [method _draw] issues a handful
+## of draw_mesh() commands instead of thousands of canvas commands. The building
+## spatial index is kept for [method building_candidates], and the visible
+## rectangle still culls labels.
 ##
-## The road/building style tables live here for compatibility and are mirrored
-## by MapMeshBaker; a test keeps both copies in sync.
+## The road/building/area style tables live here for compatibility and are
+## mirrored by MapMeshBaker; a test keeps both copies in sync.
 
 ## Width in metres and colour per road class. The lookup falls back to
 ## "residential" for unknown classes so OSM data can never break rendering.
 const ROAD_STYLES: Dictionary = {
-	"motorway": {"color": Color(0.98, 0.64, 0.32), "width": 26.0},
-	"trunk": {"color": Color(0.95, 0.69, 0.38), "width": 22.0},
-	"primary": {"color": Color(0.94, 0.78, 0.48), "width": 18.0},
-	"secondary": {"color": Color(0.86, 0.75, 0.57), "width": 14.5},
-	"tertiary": {"color": Color(0.78, 0.74, 0.62), "width": 11.5},
-	"residential": {"color": Color(0.56, 0.62, 0.73), "width": 10.0},
-	"unclassified": {"color": Color(0.52, 0.58, 0.69), "width": 11.0},
-	"living_street": {"color": Color(0.48, 0.63, 0.55), "width": 7.5},
-	"service": {"color": Color(0.40, 0.46, 0.56), "width": 6.0},
+	"motorway": {"color": Color(1.00, 0.77, 0.42), "width": 26.0},
+	"trunk": {"color": Color(0.94, 0.71, 0.39), "width": 22.0},
+	"primary": {"color": Color(0.86, 0.66, 0.37), "width": 18.0},
+	"secondary": {"color": Color(0.70, 0.60, 0.45), "width": 14.5},
+	"tertiary": {"color": Color(0.55, 0.55, 0.49), "width": 11.5},
+	"residential": {"color": Color(0.37, 0.43, 0.51), "width": 10.0},
+	"unclassified": {"color": Color(0.35, 0.40, 0.48), "width": 11.0},
+	"living_street": {"color": Color(0.35, 0.45, 0.39), "width": 7.5},
+	"service": {"color": Color(0.25, 0.30, 0.38), "width": 6.0},
 }
 const DEFAULT_ROAD_CLASS := "residential"
 const MAJOR_ROAD_CLASSES: Array[String] = ["motorway", "trunk", "primary", "secondary", "tertiary"]
@@ -39,33 +39,57 @@ const ROAD_DRAW_ORDER: Array[String] = [
 	"motorway",
 ]
 const MAX_QUALITY := 2
+## Adapter-name hints for software rasterisers. They get normal quality (1):
+## the high-quality triangle fill is the frame-time bottleneck there, while a
+## real GPU renders the full detail comfortably.
+const SOFTWARE_ADAPTER_HINTS: Array[String] = ["llvmpipe", "softpipe", "swiftshader", "software", "lavapipe"]
 const CASING_EXTRA_WIDTH := 3.0
 
-const BACKGROUND_COLOR := Color(0.055, 0.066, 0.090)
+const BACKGROUND_COLOR := Color(0.043, 0.059, 0.082)
 const CASING_COLOR := Color(0.012, 0.016, 0.026)
-const BUILDING_FLAT_COLOR := Color(0.160, 0.180, 0.235)
-const BUILDING_OUTLINE_COLOR := Color(0.300, 0.340, 0.420)
+const BUILDING_FLAT_COLOR := Color(0.129, 0.169, 0.235)
+const BUILDING_OUTLINE_COLOR := Color(0.231, 0.294, 0.400)
 const BUILDING_PALETTE: Array[Color] = [
-	Color(0.160, 0.180, 0.235),
-	Color(0.175, 0.195, 0.250),
-	Color(0.190, 0.210, 0.265),
-	Color(0.150, 0.170, 0.220),
+	Color(0.118, 0.157, 0.220),
+	Color(0.137, 0.180, 0.251),
+	Color(0.102, 0.141, 0.204),
+	Color(0.153, 0.200, 0.282),
 ]
+## Optional cartography area styles (mirrors MapMeshBaker.AREA_STYLES).
+const AREA_STYLES: Dictionary = {
+	"water": {"color": Color(0.071, 0.216, 0.290), "outline": Color(0.118, 0.333, 0.431)},
+	"park": {"color": Color(0.082, 0.220, 0.161), "outline": Color(0.125, 0.322, 0.231)},
+	"garden": {"color": Color(0.098, 0.243, 0.176), "outline": Color(0.145, 0.353, 0.247)},
+	"grass": {"color": Color(0.071, 0.196, 0.145), "outline": Color(0.110, 0.290, 0.208)},
+	"forest": {"color": Color(0.055, 0.165, 0.118), "outline": Color(0.090, 0.259, 0.176)},
+	"meadow": {"color": Color(0.110, 0.220, 0.145), "outline": Color(0.157, 0.310, 0.196)},
+}
+const DEFAULT_AREA_KIND := "park"
+
 const LABEL_COLOR := Color(0.82, 0.87, 0.96, 0.90)
 const LABEL_SHADOW_COLOR := Color(0.01, 0.015, 0.03, 0.85)
+const LABEL_PLATE_COLOR := Color(0.024, 0.035, 0.055, 0.72)
 const LABEL_FONT_SIZE := 36
 ## Screen-space label height kept constant while zooming (world size adapts).
 const LABEL_SCREEN_PIXELS := 15.0
 
 ## Road-name labels: only the big streets, only when zoomed in enough to read
 ## them, and spaced out so a dense city stays legible.
-const ROAD_LABEL_MIN_ZOOM := 0.30
+const ROAD_LABEL_MIN_ZOOM := 0.26
 const ROAD_LABEL_SCREEN_PIXELS := 11.0
-const ROAD_LABEL_MAX := 18
-const ROAD_LABEL_SPACING_PX := 90.0
-const ROAD_LABEL_COLOR := Color(0.74, 0.80, 0.90, 0.85)
+const ROAD_LABEL_MAX := 22
+const ROAD_LABEL_SPACING_PX := 110.0
+const ROAD_LABEL_COLOR := Color(0.76, 0.80, 0.87, 0.90)
 const ROAD_LABEL_CLASSES: Array[String] = ["trunk", "primary", "secondary", "tertiary"]
-const DISTRICT_AREA_COLOR := Color(0.30, 0.45, 0.80, 0.10)
+
+const DISTRICT_RING_COLOR := Color(0.44, 0.60, 0.94, 0.16)
+const DISTRICT_LABEL_COLOR := Color(0.72, 0.80, 0.95, 0.92)
+
+const AREA_LABEL_MIN_ZOOM := 0.20
+const AREA_LABEL_SCREEN_PIXELS := 11.0
+const AREA_LABEL_SPACING_PX := 130.0
+const PARK_LABEL_COLOR := Color(0.56, 0.84, 0.62, 0.92)
+const WATER_LABEL_COLOR := Color(0.52, 0.78, 0.94, 0.92)
 
 ## World rectangle currently visible; fed by CityView from the camera.
 var _view_rect := Rect2(-100000.0, -100000.0, 200000.0, 200000.0)
@@ -79,6 +103,8 @@ var _building_index: SpatialIndex = null
 var _building_radius: float = 0.0
 var _building_mesh: ArrayMesh = null
 var _road_mesh: ArrayMesh = null
+var _park_mesh: ArrayMesh = null
+var _water_mesh: ArrayMesh = null
 
 
 ## Replaces the displayed extract and rebuilds the draw cache.
@@ -129,6 +155,28 @@ static func is_major_road(road_class: String) -> bool:
 	return MAJOR_ROAD_CLASSES.has(road_class)
 
 
+## Map quality to use for a rendering adapter name: full detail on hardware,
+## normal quality on software rasterisers (llvmpipe, SwiftShader, ...).
+static func quality_for_adapter(adapter_name: String) -> int:
+	var adapter := adapter_name.to_lower()
+	for hint in SOFTWARE_ADAPTER_HINTS:
+		if adapter.contains(hint):
+			return 1
+	return MAX_QUALITY
+
+
+## Style for a cartography area kind; unknown kinds use the park style.
+static func area_style(kind: String) -> Dictionary:
+	return AREA_STYLES.get(kind, AREA_STYLES[DEFAULT_AREA_KIND])
+
+
+## Road-name label colour for a road class, used by the rotated label pass.
+static func road_label_color(road_class: String) -> Color:
+	if is_major_road(road_class):
+		return ROAD_LABEL_COLOR.lightened(0.08)
+	return ROAD_LABEL_COLOR
+
+
 func _rebuild_cache() -> void:
 	_building_bounds.clear()
 	_building_index = null
@@ -149,13 +197,17 @@ func _rebuild_cache() -> void:
 	_rebake_meshes()
 
 
-## Re-bakes both layers for the current quality. Called on set_city() and when
+## Re-bakes every layer for the current quality. Called on set_city() and when
 ## the quality changes (a rare, user-driven event), never per frame.
 func _rebake_meshes() -> void:
 	if _city == null:
 		_building_mesh = null
 		_road_mesh = null
+		_park_mesh = null
+		_water_mesh = null
 		return
+	_park_mesh = MapMeshBaker.build_parks(_city, _quality)
+	_water_mesh = MapMeshBaker.build_water(_city, _quality)
 	_building_mesh = MapMeshBaker.build_buildings(_city, _quality)
 	_road_mesh = MapMeshBaker.build_roads(_city, _quality)
 
@@ -167,6 +219,7 @@ func _draw() -> void:
 	_draw_background(view)
 	_draw_meshes(view)
 	_draw_district_labels(view)
+	_draw_area_labels(view)
 	_draw_road_labels(view)
 
 
@@ -178,14 +231,14 @@ func _draw_background(view: Rect2) -> void:
 
 ## One draw_mesh() per baked layer replaces the per-road/per-building loops.
 ## The whole city mesh is submitted and the GPU clips it; per-view culling
-## still applies to district labels and building_candidates().
+## still applies to labels and building_candidates().
 func _draw_meshes(view: Rect2) -> void:
 	if view.size.x <= 0.0 or view.size.y <= 0.0:
 		return
-	if _building_mesh != null and _building_mesh.get_surface_count() > 0:
-		draw_mesh(_building_mesh, null)
-	if _road_mesh != null and _road_mesh.get_surface_count() > 0:
-		draw_mesh(_road_mesh, null)
+	for mesh in [_park_mesh, _water_mesh, _building_mesh, _road_mesh]:
+		var baked := mesh as ArrayMesh
+		if baked != null and baked.get_surface_count() > 0:
+			draw_mesh(baked, null)
 
 
 ## Building indices whose bounding box may overlap `view`, via the spatial index.
@@ -207,29 +260,105 @@ func _draw_district_labels(view: Rect2) -> void:
 		var center: Vector2 = district["center"]
 		if not view.has_point(center):
 			continue
-		# A faint ring, not a filled disc, so roads stay readable underneath.
+		# A faint boundary hint at the district extent without painting a flat
+		# wash over the roads and buildings.
 		var radius := float(district.get("radius", 0.0))
 		if radius > 0.0:
-			draw_arc(center, radius, 0.0, TAU, 48, DISTRICT_AREA_COLOR, maxf(2.0 / zoom, 0.5))
+			draw_arc(center, radius, 0.0, TAU, 72, DISTRICT_RING_COLOR, maxf(1.5 / zoom, 0.4))
 		var text := str(district["name"]).to_upper()
 		var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
-		var origin := center - Vector2(text_size.x * 0.5, 0.0)
-		var halo := maxf(font_size * 0.06, 1.5)
-		draw_string(
-			font,
-			origin + Vector2(halo, halo),
-			text,
-			HORIZONTAL_ALIGNMENT_LEFT,
-			-1,
-			font_size,
-			LABEL_SHADOW_COLOR
-		)
-		draw_string(font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, LABEL_COLOR)
+		var baseline := center + Vector2(-text_size.x * 0.5, font_size * 0.35)
+		_draw_label_plate(baseline, text_size, font_size, 0.18, DISTRICT_LABEL_COLOR)
+		draw_string(font, baseline + Vector2(1.0, 1.0) / zoom, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, LABEL_SHADOW_COLOR)
+		draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, DISTRICT_LABEL_COLOR)
 
 
-## Labels the major streets at their midpoint. Labels are de-duplicated by
-## name and spaced in screen space, so dense downtowns stay readable; the
-## whole pass only runs on camera changes, not every frame.
+## Labels named parks, woods and water bodies at a readable screen size. The
+## label sits at the polygon centre and is de-duplicated by name.
+func _draw_area_labels(view: Rect2) -> void:
+	if _city.areas.is_empty():
+		return
+	var zoom := _zoom()
+	if zoom < AREA_LABEL_MIN_ZOOM:
+		return
+	var font := ThemeDB.fallback_font
+	if font == null:
+		return
+	var font_size := clampi(roundi(AREA_LABEL_SCREEN_PIXELS / zoom), 6, 120)
+	var spacing_world := AREA_LABEL_SPACING_PX / zoom
+	var placed: Array[Vector2] = []
+	var seen := {}
+	for area in _city.areas:
+		var name := str(area.get("name", "")).strip_edges()
+		if name.is_empty() or seen.has(name):
+			continue
+		var points: PackedVector2Array = area.get("points", PackedVector2Array())
+		if points.size() < 3:
+			continue
+		var center := _polygon_bounds(points).get_center()
+		if not view.has_point(center):
+			continue
+		var blocked := false
+		for other in placed:
+			if center.distance_to(other) < spacing_world:
+				blocked = true
+				break
+		if blocked:
+			continue
+		seen[name] = true
+		placed.append(center)
+		var kind := str(area.get("kind", DEFAULT_AREA_KIND))
+		var color := WATER_LABEL_COLOR if kind == "water" else PARK_LABEL_COLOR
+		var text_size := font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+		var baseline := center + Vector2(-text_size.x * 0.5, font_size * 0.35)
+		_draw_label_plate(baseline, text_size, font_size, 0.16, color, 0.55)
+		draw_string(font, baseline + Vector2(1.0, 1.0) / zoom, name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, LABEL_SHADOW_COLOR)
+		draw_string(font, baseline, name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+	# Rivers get the same treatment, labelled at the midpoint of their course.
+	for river in _city.rivers:
+		var river_name := str(river.get("name", "")).strip_edges()
+		if river_name.is_empty() or seen.has(river_name):
+			continue
+		var course: PackedVector2Array = river.get("points", PackedVector2Array())
+		if course.size() < 2:
+			continue
+		var middle := _polyline_midpoint(course)
+		if not view.has_point(middle):
+			continue
+		seen[river_name] = true
+		var river_size := font.get_string_size(river_name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+		var river_baseline := middle + Vector2(-river_size.x * 0.5, font_size * 0.35)
+		_draw_label_plate(river_baseline, river_size, font_size, 0.16, WATER_LABEL_COLOR, 0.55)
+		draw_string(font, river_baseline + Vector2(1.0, 1.0) / zoom, river_name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, LABEL_SHADOW_COLOR)
+		draw_string(font, river_baseline, river_name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, WATER_LABEL_COLOR)
+
+
+## Point halfway along a polyline by accumulated length.
+static func _polyline_midpoint(points: PackedVector2Array) -> Vector2:
+	if points.is_empty():
+		return Vector2.ZERO
+	if points.size() == 1:
+		return points[0]
+	var total := 0.0
+	for index in range(points.size() - 1):
+		total += points[index].distance_to(points[index + 1])
+	var target := total * 0.5
+	var travelled := 0.0
+	for index in range(points.size() - 1):
+		var start := points[index]
+		var end := points[index + 1]
+		var segment := start.distance_to(end)
+		if segment <= 0.0001:
+			continue
+		if travelled + segment >= target:
+			return start.lerp(end, (target - travelled) / segment)
+		travelled += segment
+	return points[points.size() - 1]
+
+
+## Labels the major streets along their direction. Labels are de-duplicated by
+## name and spaced in screen space, so dense downtowns stay readable; the whole
+## pass only runs on redraws, not every frame.
 func _draw_road_labels(view: Rect2) -> void:
 	if _city.roads.is_empty():
 		return
@@ -254,7 +383,8 @@ func _draw_road_labels(view: Rect2) -> void:
 			var points: PackedVector2Array = road["points"]
 			if points.size() < 2:
 				continue
-			var middle := points[points.size() / 2]
+			var anchor := _label_anchor(points)
+			var middle: Vector2 = anchor["position"]
 			if not view.has_point(middle):
 				continue
 			var blocked := false
@@ -266,21 +396,64 @@ func _draw_road_labels(view: Rect2) -> void:
 				continue
 			seen[road_name] = true
 			placed.append(middle)
+			var angle: float = anchor["angle"]
+			# Keep text upright: flip labels that would read upside down.
+			if angle > PI * 0.5 or angle < -PI * 0.5:
+				angle += PI
 			var text_size := font.get_string_size(road_name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
-			var origin := middle - Vector2(text_size.x * 0.5, -font_size * 0.35)
-			draw_string(
-				font,
-				origin + Vector2(1.0 / zoom, 1.0 / zoom),
-				road_name,
-				HORIZONTAL_ALIGNMENT_LEFT,
-				-1,
-				font_size,
-				LABEL_SHADOW_COLOR
-			)
-			draw_string(font, origin, road_name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ROAD_LABEL_COLOR)
+			draw_set_transform(middle, angle, Vector2.ONE)
+			_draw_label_plate(Vector2(-text_size.x * 0.5, font_size * 0.35), text_size, font_size, 0.16, ROAD_LABEL_COLOR, 0.50)
+			draw_string(font, Vector2(-text_size.x * 0.5, font_size * 0.35) + Vector2(1.0, 1.0) / zoom, road_name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, LABEL_SHADOW_COLOR)
+			draw_string(font, Vector2(-text_size.x * 0.5, font_size * 0.35), road_name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, road_label_color(road_class))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			drawn += 1
 			if drawn >= ROAD_LABEL_MAX:
 				return
+
+
+## Position and direction of the most representative segment: the one closest
+## to the middle of the polyline by accumulated length.
+static func _label_anchor(points: PackedVector2Array) -> Dictionary:
+	var total := 0.0
+	for index in range(points.size() - 1):
+		total += points[index].distance_to(points[index + 1])
+	var target := total * 0.5
+	var travelled := 0.0
+	var best := {"position": points[0], "angle": 0.0}
+	for index in range(points.size() - 1):
+		var start := points[index]
+		var end := points[index + 1]
+		var segment := start.distance_to(end)
+		if segment <= 0.0001:
+			continue
+		if travelled + segment >= target:
+			var local := (target - travelled) / segment
+			best = {"position": start.lerp(end, local), "angle": (end - start).angle()}
+			return best
+		travelled += segment
+		best = {"position": end, "angle": (end - start).angle()}
+	return best
+
+
+## Translucent rounded plate behind label text so names stay readable over
+## dense road/building geometry.
+func _draw_label_plate(
+		baseline: Vector2,
+		text_size: Vector2,
+		font_size: int,
+		padding_ratio: float,
+		accent: Color,
+		alpha: float = 0.72
+) -> void:
+	var pad := maxf(font_size * padding_ratio, 1.0)
+	var rect := Rect2(
+		baseline + Vector2(-pad, -font_size - pad * 0.4),
+		Vector2(text_size.x + pad * 2.0, font_size * 1.15 + pad * 0.8)
+	)
+	var plate := LABEL_PLATE_COLOR
+	plate.a *= alpha
+	draw_rect(rect, plate)
+	draw_rect(Rect2(rect.position, Vector2(maxf(1.5 / _zoom(), 0.4), rect.size.y)), Color(accent, 0.55))
 
 
 func _zoom() -> float:
@@ -299,6 +472,7 @@ func _label_font_size() -> int:
 func _request_redraw() -> void:
 	if is_inside_tree():
 		queue_redraw()
+
 
 static func _polyline_bounds(points: PackedVector2Array) -> Rect2:
 	if points.is_empty():

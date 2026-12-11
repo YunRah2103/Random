@@ -66,9 +66,27 @@ Living backlog. `[x]` done, `[~]` in progress, `[ ]` pending. The lead updates i
 - [x] Real touch-event tests on the map (tap selects, drag pans without selecting) plus pointer-driven widget tests in both orientations
 - [x] Tactical actions sorted with enabled actions first
 - [ ] Physical Android device playtest - no device in this environment; touch is exercised with synthetic InputEventScreenTouch events
-- [ ] Cartography contrast and park/water/road labels - still a dedicated pass (portrait map reads dim)
+- [x] Cartography contrast and park/water/road labels - rebuilt in the map-art pass (see below)
 - [ ] Audio volume/settings UI
 - [ ] Full shift end summary and career screen
+
+
+## Overnight quality overhaul - map art (this run)
+
+- [x] Bundled water, park and river geometry for Berlin and London (136/117 areas plus the Spree and Thames centrelines) via `tools/enrich_city_areas.py`; the pipeline supports the new optional JSON layers
+- [x] Cartographic hierarchy rebuild: cohesive dark palette, per-class road casing/fill/centre lines, park and water fills with outlines, building palette
+- [x] Readable labels: rotated road names with plates, park/water/river names, district labels with a boundary ring instead of a flat area wash
+- [x] Original top-down vehicle artwork per service (police car, fire truck, ambulance) with service palettes, cabins, stripes and flashing light bars; heading follows the unit's path
+- [x] Incident effects: per-kind glyphs, expanding ping ring, stage ring, severity fill and a selected-call title plate
+- [x] Dispatch routes: animated dashed route layer with arrowhead, target ring, service colours and view culling
+- [x] Map layers wired into the main scene in draw order (ground, parks, water, buildings, roads, day/night, traffic, weather, routes, incidents, units)
+- [x] Adaptive map quality: software rasterisers (llvmpipe, SwiftShader, ...) get normal quality to protect frame time; GPUs keep full detail
+- [x] Multi-zoom map evidence tool (`tools/capture_map_shots.gd`) and screenshots in `docs/shots/map-art`
+- [x] Unit, interaction and export checks re-run after integration
+- [ ] Physical Android device playtest - still no device in this environment
+- [ ] Moving vehicle sprites on every road (traffic is still animated dots)
+- [ ] Landmark icons for stations/hospitals and map layer toggles
+- [ ] Per-label collision packing beyond the current spacing heuristic
 
 
 ## Milestone 4 - Performance and hardening
