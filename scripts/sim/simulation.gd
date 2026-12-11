@@ -453,13 +453,23 @@ func snapshot() -> Dictionary:
 	var unit_data: Array = []
 	for unit in units.values():
 		unit_data.append(unit.to_dict())
+	var incident_data: Array = []
+	for incident in incidents.values():
+		incident_data.append(incident.to_dict())
 	return {
 		"version": 1,
 		"clock_minutes": clock.total_minutes,
+		"clock_speed": clock.speed,
+		"clock_paused": clock.paused,
+		"running": running,
 		"money": economy.money,
 		"reputation": economy.reputation,
 		"career": career.to_dict(),
 		"units": unit_data,
+		"incidents": incident_data,
+		"next_unit_id": next_unit_id,
+		"next_incident_id": next_incident_id,
+		"spawn_countdown": _spawn_countdown,
 		"calls_resolved": calls_resolved,
 		"calls_failed": calls_failed,
 		"shift_earnings": shift_earnings,
@@ -474,6 +484,12 @@ func restore(data: Dictionary) -> bool:
 		return false
 	if data.has("clock_minutes"):
 		clock.total_minutes = float(data["clock_minutes"])
+	if data.has("clock_speed"):
+		clock.set_speed(float(data["clock_speed"]))
+	if data.has("clock_paused"):
+		clock.paused = bool(data["clock_paused"])
+	if data.has("running"):
+		running = bool(data["running"])
 	if economy == null:
 		return false
 	if data.has("money"):
@@ -487,7 +503,82 @@ func restore(data: Dictionary) -> bool:
 	calls_failed = maxi(0, int(data.get("calls_failed", calls_failed)))
 	shift_earnings = maxf(0.0, float(data.get("shift_earnings", shift_earnings)))
 	shift_complete = bool(data.get("shift_complete", shift_complete))
+	if data.get("units", null) is Array:
+		_restore_units(data["units"])
+	if data.get("incidents", null) is Array:
+		_restore_incidents(data["incidents"])
+	if data.has("next_unit_id"):
+		next_unit_id = maxi(next_unit_id, int(data["next_unit_id"]))
+	if data.has("next_incident_id"):
+		next_incident_id = maxi(next_incident_id, int(data["next_incident_id"]))
+	if data.has("spawn_countdown"):
+		_spawn_countdown = maxf(0.0, float(data["spawn_countdown"]))
+	_reconcile_restored_state()
 	return true
+
+
+## Rebuilds the unit dictionary in place (DispatchEngine and stations share it).
+func _restore_units(rows: Array) -> void:
+	units.clear()
+	for raw in rows:
+		if raw is not Dictionary:
+			continue
+		var unit := Unit.from_dict(raw)
+		units[unit.id] = unit
+		next_unit_id = maxi(next_unit_id, unit.id + 1)
+	for station in stations:
+		station.unit_ids.clear()
+	for unit in units.values():
+		for station in stations:
+			if station.id == unit.station_id:
+				station.unit_ids.append(unit.id)
+				break
+	dispatch = DispatchEngine.new(network, units)
+	economy.set_unit_upkeep(25.0, units.size())
+
+
+## Rebuilds saved incidents from the catalog, keeping unknown entries out.
+func _restore_incidents(rows: Array) -> void:
+	incidents.clear()
+	for raw in rows:
+		if raw is not Dictionary:
+			continue
+		var definition: IncidentDefinition = null
+		if generator != null:
+			definition = generator.catalog.get(str(raw.get("definition", "")), null)
+		if definition == null:
+			continue
+		var incident := Incident.from_dict(raw, definition)
+		incidents[incident.id] = incident
+		next_incident_id = maxi(next_incident_id, incident.id + 1)
+		for unit_id in incident.assigned_units:
+			if not units.has(unit_id):
+				continue
+			var unit: Unit = units[unit_id]
+			if unit.target_incident_id < 0:
+				unit.target_incident_id = incident.id
+
+
+## Drops cross-references that a loaded save (or an older format) left dangling.
+func _reconcile_restored_state() -> void:
+	for incident in incidents.values():
+		var assigned: Array[int] = []
+		for unit_id in incident.assigned_units:
+			if units.has(unit_id):
+				assigned.append(unit_id)
+		incident.assigned_units = assigned
+	for unit_id in units.keys():
+		var unit: Unit = units[unit_id]
+		if unit.target_incident_id < 0:
+			continue
+		if incidents.has(unit.target_incident_id):
+			continue
+		# The target call is gone: stop chasing a ghost.
+		unit.target_incident_id = -1
+		unit.path = PackedInt32Array()
+		unit.path_index = 0
+		unit.path_travelled = 0.0
+		unit.state = Unit.STATE_IDLE
 
 
 func _spawn_stations() -> void:

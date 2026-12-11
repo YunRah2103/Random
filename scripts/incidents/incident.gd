@@ -471,3 +471,76 @@ static func describe_call_effect(effect: Dictionary) -> String:
 			joined += "  ·  "
 		joined += part
 	return joined
+
+
+## Serializable incident state for saves. The definition is stored by catalog id.
+func to_dict() -> Dictionary:
+	var assigned: Array = []
+	for unit_id in assigned_units:
+		assigned.append(unit_id)
+	return {
+		"id": id,
+		"definition": definition.id if definition != null else "",
+		"severity": severity,
+		"position": [position.x, position.y],
+		"road_node": road_node,
+		"stage": stage,
+		"elapsed_minutes": elapsed_minutes,
+		"danger": danger,
+		"casualties": casualties,
+		"assigned_units": assigned,
+		"progress_minutes": progress_minutes,
+		"flags": flags.duplicate(true),
+		"action_cooldowns": action_cooldowns.duplicate(true),
+		"action_counts": action_counts.duplicate(true),
+		"tactical_log": tactical_log.duplicate(),
+		"water_supply": water_supply,
+		"responded_services": responded_services.duplicate(true),
+		"first_unit_minute": _first_unit_minute,
+		"emitted_milestones": _emitted_milestones.duplicate(true),
+		"applied_call_flags": _applied_call_flags.duplicate(true),
+		"dialogue": dialogue.state_dict() if dialogue != null else {},
+	}
+
+
+## Rebuilds an incident saved by [method to_dict]. `p_definition` is the catalog
+## entry matching the saved definition id (null keeps a placeholder title).
+static func from_dict(data: Dictionary, p_definition: IncidentDefinition) -> Incident:
+	var incident := Incident.new(p_definition, int(data.get("id", 0)), int(data.get("severity", 1)))
+	var position_raw: Variant = data.get("position", [0.0, 0.0])
+	if position_raw is Array and position_raw.size() >= 2:
+		incident.position = Vector2(float(position_raw[0]), float(position_raw[1]))
+	incident.road_node = int(data.get("road_node", -1))
+	var saved_stage := str(data.get("stage", STAGE_REPORTED))
+	incident.stage = saved_stage if STAGES.has(saved_stage) else STAGE_REPORTED
+	incident.elapsed_minutes = maxf(0.0, float(data.get("elapsed_minutes", 0.0)))
+	incident.danger = clampf(float(data.get("danger", incident.danger)), 0.0, MAX_DANGER)
+	incident.casualties = maxi(0, int(data.get("casualties", 0)))
+	incident.progress_minutes = maxf(0.0, float(data.get("progress_minutes", 0.0)))
+	incident.water_supply = clampf(float(data.get("water_supply", MAX_WATER)), 0.0, MAX_WATER)
+	incident.assigned_units.clear()
+	for unit_id in data.get("assigned_units", []):
+		incident.assigned_units.append(int(unit_id))
+	incident.flags = _dict_copy(data.get("flags", {}))
+	incident.action_cooldowns = _dict_copy(data.get("action_cooldowns", {}))
+	incident.action_counts = _dict_copy(data.get("action_counts", {}))
+	incident.responded_services = _dict_copy(data.get("responded_services", {}))
+	incident._emitted_milestones = _dict_copy(data.get("emitted_milestones", {}))
+	incident._applied_call_flags = _dict_copy(data.get("applied_call_flags", {}))
+	incident._first_unit_minute = float(data.get("first_unit_minute", -1.0))
+	incident.tactical_log.clear()
+	for entry in data.get("tactical_log", []):
+		incident.tactical_log.append(str(entry))
+	if incident.dialogue != null:
+		var dialogue_state: Variant = data.get("dialogue", null)
+		if dialogue_state is Dictionary and not (dialogue_state as Dictionary).is_empty():
+			incident.dialogue.restore_state(dialogue_state)
+		else:
+			incident.dialogue.start()
+	return incident
+
+
+static func _dict_copy(raw: Variant) -> Dictionary:
+	if raw is Dictionary:
+		return (raw as Dictionary).duplicate(true)
+	return {}

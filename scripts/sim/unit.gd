@@ -124,6 +124,9 @@ func to_dict() -> Dictionary:
 	var path_list: Array = []
 	for node in path:
 		path_list.append(node)
+	var member_data: Array = []
+	for member in crew_members:
+		member_data.append(member.to_dict())
 	return {
 		"id": id,
 		"service": service,
@@ -134,6 +137,7 @@ func to_dict() -> Dictionary:
 		"speed_kph": speed_kph,
 		"crew": crew,
 		"crew_max": crew_max,
+		"crew_members": member_data,
 		"fatigue": fatigue,
 		"equipment": equipment.duplicate(),
 		"target_incident_id": target_incident_id,
@@ -155,6 +159,10 @@ static func from_dict(data: Dictionary) -> Unit:
 	unit.speed_kph = float(data.get("speed_kph", unit.speed_kph))
 	unit.crew = int(data.get("crew", unit.crew))
 	unit.crew_max = int(data.get("crew_max", unit.crew))
+	unit.crew_members.clear()
+	for member_data in data.get("crew_members", []):
+		if member_data is Dictionary:
+			unit.crew_members.append(CrewMember.from_dict(member_data))
 	unit.fatigue = clampf(float(data.get("fatigue", 0.0)), 0.0, MAX_FATIGUE)
 	if data.has("equipment"):
 		unit.equipment.clear()

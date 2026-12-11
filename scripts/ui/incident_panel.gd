@@ -89,6 +89,14 @@ func _update_rows(sorted: Array[Dictionary]) -> void:
 		var stage_label: Label = refs["stage"]
 		stage_label.text = _pretty_stage(stage)
 		stage_label.add_theme_color_override("font_color", _stage_color(stage))
+		var risk_label: Label = refs["risk"]
+		var danger := float(row.get("danger", 0.0))
+		risk_label.visible = danger >= 35.0
+		if risk_label.visible:
+			risk_label.text = "RISK %d" % roundi(danger)
+			risk_label.add_theme_color_override(
+				"font_color", UiTheme.DANGER if danger >= 65.0 else UiTheme.WARNING
+			)
 		(refs["elapsed"] as Label).text = format_elapsed(row.get("elapsed", 0))
 		var services := UiTheme.service_list(row.get("services", []))
 		var services_sig := ",".join(services)
@@ -184,6 +192,9 @@ func _make_row(row: Dictionary) -> Button:
 	meta.add_child(district)
 	var stage_label := _label(_pretty_stage(stage), _meta_size(), _stage_color(stage))
 	meta.add_child(stage_label)
+	var risk_label := _label("", _meta_size(), UiTheme.WARNING)
+	risk_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	meta.add_child(risk_label)
 
 	var right := VBoxContainer.new()
 	right.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -209,6 +220,7 @@ func _make_row(row: Dictionary) -> Button:
 		"title": title,
 		"district": district,
 		"stage": stage_label,
+		"risk": risk_label,
 		"elapsed": elapsed,
 		"services": services,
 		"services_sig": ",".join(service_list),

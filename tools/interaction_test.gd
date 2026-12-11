@@ -139,6 +139,19 @@ func _run_portrait() -> void:
 	_check(shell._narrow_tabs.current_tab == shell._tactical_panel.get_index(), "dispatch hands off to Tactical")
 	_check(str(tutorial.current_step().get("action", "")) != "dispatch_unit", "tutorial advances after the real dispatch")
 
+	# --- Pause: the HUD button stops the clock. ---
+	var pause_button: Button = shell._hud._pause_button
+	await _click(pause_button)
+	_check(shell._simulation.clock.paused, "HUD pause button pauses the clock")
+	var paused_minutes: float = shell._simulation.clock.total_minutes
+	await _frames(10)
+	_check(
+		is_equal_approx(shell._simulation.clock.total_minutes, paused_minutes),
+		"paused clock does not advance"
+	)
+	await _click(pause_button)
+	_check(not shell._simulation.clock.paused, "HUD pause button resumes the clock")
+
 	var arrived := await _tick_until_arrival(shell, incident.id, unit_id)
 	_check(arrived, "dispatched unit arrives on scene")
 	if not arrived or not shell._simulation.incidents.has(incident.id):
@@ -149,6 +162,78 @@ func _run_portrait() -> void:
 	_check(shell._narrow_tabs.current_tab == shell._tactical_panel.get_index(), "arrival hands off to Tactical")
 	_check(shell._tactical_panel._danger_bar != null, "tactical shows a danger meter")
 	_check(shell._tactical_panel._services_label.text.contains("ON SCENE"), "tactical shows the on-scene services")
+
+	# --- Touch pause, save/load and back navigation while the tutorial is
+	# merely suspended (hidden) instead of skipped. ---
+	tutorial.set_suspended(true)
+	await _frames(2)
+	print("DEBUG touch pause rect=", shell._touch_controls._pause_button.get_global_rect(),
+		" visible=", shell._touch_controls._pause_button.is_visible_in_tree(),
+		" before=", shell._simulation.clock.paused)
+	await _click(shell._touch_controls._pause_button)
+	print("DEBUG touch pause after=", shell._simulation.clock.paused,
+		" text=", shell._touch_controls._pause_button.text)
+	_check(shell._simulation.clock.paused, "touch pause button pauses the shift")
+	_check(shell._hud._pause_button.button_pressed, "HUD pause button follows the touch pause")
+	await _click(shell._touch_controls._pause_button)
+	_check(not shell._simulation.clock.paused, "touch pause button resumes the shift")
+	_check(not shell._hud._pause_button.button_pressed, "HUD pause button follows the touch resume")
+
+	shell._narrow_tabs.current_tab = shell._more_panel().get_index()
+	await _frames(3)
+	var saves_button := _button_with_text(shell._more_tab, "SAVES")
+	_check(saves_button != null, "SAVES is reachable from the More tab")
+	if saves_button != null:
+		await _click(saves_button)
+		_check(shell._save_menu.visible, "SAVES opens the save menu")
+		_check(shell._simulation.clock.paused, "opening the save menu pauses the shift")
+		var slot := "interaction_save"
+		var saved_minutes: float = shell._simulation.clock.total_minutes
+		var saved_incident_id: int = incident.id
+		var saved_money: float = shell._simulation.economy.money
+		shell._save_menu.set_new_slot_name(slot)
+		await _frames(2)
+		await _click(shell._save_menu._new_slot_save_button)
+		_check(shell._save_service.list_saves().has(slot), "a new slot is written from the menu")
+		# Move the live world so the load has something to undo.
+		shell._simulation.clock.total_minutes += 5.0
+		await _click(shell._save_menu._mode_load_button)
+		_check(shell._save_menu.mode() == SaveMenu.MODE_LOAD, "LOAD mode is reachable in the save menu")
+		var load_button: Button = shell._save_menu._row_action_buttons.get(slot)
+		_check(load_button != null, "the saved slot exposes a load action")
+		if load_button != null:
+			await _click(load_button)
+		_check(
+			absf(shell._simulation.clock.total_minutes - saved_minutes) < 1.0,
+			"load restores the saved clock"
+		)
+		_check(shell._simulation.incidents.has(saved_incident_id), "load restores the saved call")
+		_check(absf(shell._simulation.economy.money - saved_money) < 1.0, "load restores the saved budget")
+		_check(not shell._save_menu.visible, "loading closes the save menu")
+		_check(not shell._simulation.clock.paused, "loading resumes the saved clock state")
+		shell._save_service.delete_save(slot)
+		if shell._simulation.incidents.has(saved_incident_id):
+			incident = shell._simulation.incidents[saved_incident_id]
+			var restored_row: Button = shell._incident_panel._row_buttons.get(incident.id)
+			if restored_row != null:
+				await _click(restored_row)
+			_check(shell._selected_incident_id == incident.id, "the restored call can be selected again")
+			shell._narrow_tabs.current_tab = shell._tactical_panel.get_index()
+			await _frames(2)
+
+	shell._narrow_tabs.current_tab = shell._more_panel().get_index()
+	await _frames(3)
+	var hq_button := _button_with_text(shell._more_tab, "HEADQUARTERS")
+	if hq_button != null:
+		await _click(hq_button)
+		_check(shell._management_panel.visible, "HEADQUARTERS opens from the More tab")
+		_send_cancel()
+		await _frames(3)
+		_check(not shell._management_panel.visible, "back closes the headquarters overlay")
+	else:
+		_check(false, "HEADQUARTERS is reachable from the More tab")
+	tutorial.set_suspended(false)
+	await _frames(2)
 
 	var action := _first_enabled_action(shell)
 	_check(action != null, "a tactical action unlocks once a unit is on scene")
@@ -382,6 +467,23 @@ func _run_desktop() -> void:
 	var level_before: int = shell._audio_level_index
 	await _click(shell._hud_audio_button)
 	_check(shell._audio_level_index == (level_before + 1) % 3, "desktop volume button cycles the master level")
+
+	# Save menu: opens in save mode, can switch to load, and back closes it.
+	await _click(shell._save_button)
+	_check(shell._save_menu.visible, "desktop SAVES opens the save menu")
+	await _click(shell._save_menu._mode_load_button)
+	_check(shell._save_menu.mode() == SaveMenu.MODE_LOAD, "desktop save menu switches to LOAD")
+	_send_cancel()
+	await _frames(3)
+	_check(not shell._save_menu.visible, "back closes the save menu on desktop")
+
+	# Headquarters overlay closes with back as well.
+	await _click(shell._hq_button)
+	_check(shell._management_panel.visible, "desktop HQ opens the headquarters overlay")
+	_send_cancel()
+	await _frames(3)
+	_check(not shell._management_panel.visible, "back closes the headquarters overlay on desktop")
+
 	tutorial.skip()
 	await _frames(4)
 	await _click(shell._hud_guide_button)
@@ -519,6 +621,15 @@ func _touch_tap(position: Vector2) -> void:
 	await process_frame
 	_touch(position, false)
 	await _frames(3)
+
+
+## Escape / Android back through the real input pipeline.
+func _send_cancel() -> void:
+	var event := InputEventKey.new()
+	event.keycode = KEY_ESCAPE
+	event.physical_keycode = KEY_ESCAPE
+	event.pressed = true
+	Input.parse_input_event(event)
 
 
 func _touch_drag(from: Vector2, to: Vector2) -> void:

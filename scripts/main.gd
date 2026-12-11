@@ -61,6 +61,8 @@ var _alarmed: Dictionary = {}
 const UI_REFRESH_INTERVAL := 0.35
 var _ui_refresh_accum := 0.0
 var _ui_dirty := false
+## Clock pause state remembered while the save menu covers the shift.
+var _save_menu_pause_before := false
 
 
 func _ready() -> void:
@@ -98,7 +100,7 @@ func _process(delta: float) -> void:
 		_simulation.tick(delta)
 		_refresh_clock()
 		_update_siren()
-	_update_unit_layer(delta)
+	_update_unit_layer(_visual_delta(delta))
 	if _toasts != null:
 		_toasts.advance(delta)
 	if _ui_dirty:
@@ -109,6 +111,15 @@ func _process(delta: float) -> void:
 			_refresh_incidents()
 			if _selected_incident_id >= 0 and _simulation.incidents.has(_selected_incident_id):
 				_show_incident(_simulation.incidents[_selected_incident_id])
+
+
+## Animation time for map layers: frozen while the shift is paused or not running.
+func _visual_delta(delta: float) -> float:
+	if not _simulation.running:
+		return 0.0
+	if _simulation.clock != null and _simulation.clock.paused:
+		return 0.0
+	return delta
 
 
 func _update_siren() -> void:
@@ -187,6 +198,7 @@ func _build_ui() -> void:
 	_touch_controls.centre_requested.connect(_on_touch_centre)
 	_touch_controls.pause_toggled.connect(_on_touch_pause)
 	_touch_controls.dispatch_requested.connect(_on_touch_dispatch)
+	_touch_controls.set_dispatch_available(false)
 
 	_toasts = ToastFeed.new()
 	add_child(_toasts)
@@ -532,10 +544,7 @@ func _on_next_call_requested() -> void:
 func _on_shift_completed(summary: Dictionary) -> void:
 	if _simulation.clock != null:
 		_simulation.clock.paused = true
-	if _hud != null and _simulation.clock != null:
-		_hud.set_speed_state(_simulation.clock.speed, true)
-	if _touch_controls != null:
-		_touch_controls.set_paused(true)
+	_sync_pause_ui()
 	if _audio != null:
 		_audio.play("call_resolved")
 	if _toasts != null:
@@ -554,9 +563,7 @@ func _on_next_shift_requested() -> void:
 	_modes.advance_shift(day)
 	_simulation.begin_shift(_modes.shift_descriptor())
 	_simulation.clock.paused = false
-	_hud.set_speed_state(_simulation.clock.speed, false)
-	if _touch_controls != null:
-		_touch_controls.set_paused(false)
+	_sync_pause_ui()
 	if _tactical_panel != null:
 		_tactical_panel.set_incident({})
 		_tactical_panel.set_actions([])
@@ -583,11 +590,16 @@ func _on_unit_changed(_unit: Unit) -> void:
 
 
 func _on_incident_selected(id: int) -> void:
+	if not _simulation.incidents.has(id):
+		_selected_incident_id = -1
+		_dialogue_incident_id = -1
+		_dispatch_panel.set_incident({})
+		_tactical_panel.set_incident({})
+		_tactical_panel.set_actions([])
+		return
 	_selected_incident_id = id
 	_dialogue_incident_id = -1
 	_scene_counts.erase(id)
-	if not _simulation.incidents.has(id):
-		return
 	var incident: Incident = _simulation.incidents[id]
 	_show_incident(incident)
 	_focus_map_on(incident.position)
@@ -610,7 +622,14 @@ func _show_incident(incident: Incident) -> void:
 	for unit_id in _simulation.available_units_for(incident.id):
 		if _simulation.units.has(unit_id):
 			var unit: Unit = _simulation.units[unit_id]
-			available.append({"id": unit.id, "name": unit.unit_name, "service": unit.service})
+			available.append({
+				"id": unit.id,
+				"name": unit.unit_name,
+				"service": unit.service,
+				"crew": "%d/%d" % [unit.crew, unit.crew_max],
+				"fatigue": unit.fatigue,
+				"eta": _travel_eta_minutes(unit, incident.position),
+			})
 	_dispatch_panel.set_available(available)
 	var assigned_parts: Array[String] = []
 	var soonest_eta := -1.0
@@ -679,6 +698,22 @@ func _unit_eta_minutes(unit: Unit) -> float:
 	var remaining := maxf(total - unit.path_travelled, 0.0)
 	var meters_per_minute := maxf(unit.effective_speed(), 1.0) * 1000.0 / 60.0
 	return remaining / meters_per_minute
+
+
+## Estimated minutes for a unit to drive to a point, or -1 when unroutable.
+func _travel_eta_minutes(unit: Unit, target: Vector2) -> float:
+	if unit == null or _simulation.network == null:
+		return -1.0
+	var from_node := _simulation.network.nearest_node(unit.position)
+	var to_node := _simulation.network.nearest_node(target)
+	if from_node < 0 or to_node < 0:
+		return -1.0
+	var path := _simulation.network.shortest_path(from_node, to_node)
+	if path.is_empty():
+		return -1.0
+	var meters := _simulation.network.path_length(path)
+	var meters_per_minute := maxf(unit.effective_speed(), 1.0) * 1000.0 / 60.0
+	return meters / meters_per_minute
 
 
 func _on_unit_selected(id: int) -> void:
@@ -862,10 +897,18 @@ func _toggle_save_menu() -> void:
 	_refresh_save_slots()
 	_save_menu.set_mode("save")
 	_save_menu.visible = true
+	# The shift must not keep burning while the player browses slots.
+	_save_menu_pause_before = _simulation.clock.paused if _simulation.clock != null else false
+	if _simulation.clock != null:
+		_simulation.clock.paused = true
+	_sync_pause_ui()
 
 
 func _close_save_menu() -> void:
 	_save_menu.visible = false
+	if _simulation.clock != null:
+		_simulation.clock.paused = _save_menu_pause_before
+	_sync_pause_ui()
 
 
 func _refresh_save_slots() -> void:
@@ -884,24 +927,69 @@ func _refresh_save_slots() -> void:
 
 
 func _on_save_requested(slot: String) -> void:
-	_save_service.save_world(_simulation.snapshot(), slot)
+	var snap := _simulation.snapshot()
+	# The menu pauses the clock while it is open; the save should represent the
+	# state the player left, not the temporary menu pause.
+	if _save_menu.visible:
+		snap["clock_paused"] = _save_menu_pause_before
+	var ok := _save_service.save_world(snap, slot)
 	_refresh_save_slots()
 	if _toasts != null:
-		_toasts.push("Campaign saved to %s" % slot, "success", 3.0)
+		if ok:
+			_toasts.push("Campaign saved to %s" % slot, "success", 3.0)
+		else:
+			_toasts.push("Could not save to %s" % slot, "warning", 4.0)
 
 
 func _on_load_requested(slot: String) -> void:
 	var state := _save_service.load_world(slot)
 	if state.is_empty():
+		if _toasts != null:
+			_toasts.push("No readable save in %s" % slot, "warning", 4.0)
 		return
-	_simulation.restore(state)
-	_refresh_shift_goal()
-	_refresh_units()
-	_hud.set_clock_text(_simulation.clock.time_string())
-	_on_money_changed(_simulation.economy.money)
+	if not _simulation.restore(state):
+		if _toasts != null:
+			_toasts.push("Save %s could not be restored" % slot, "warning", 4.0)
+		return
+	# The loaded save owns the pause state now; closing the menu must not undo it.
+	if _simulation.clock != null:
+		_save_menu_pause_before = _simulation.clock.paused
+	_refresh_after_load()
 	_close_save_menu()
 	if _toasts != null:
 		_toasts.push("Campaign loaded from %s" % slot, "info", 3.0)
+
+
+## Rebuilds every panel after a load: the simulation emitted no per-row signals
+## while restoring, so the UI has to resynchronise from the restored state.
+func _refresh_after_load() -> void:
+	_selected_incident_id = -1
+	_selected_unit_id = -1
+	_dialogue_incident_id = -1
+	_dialogue_panel.close_panel()
+	_dialogue_panel.visible = false
+	_incident_rows.clear()
+	for incident in _simulation.incidents.values():
+		_incident_rows[incident.id] = _incident_row(incident)
+	_alarmed.clear()
+	for incident in _simulation.incidents.values():
+		if incident.danger >= 70.0:
+			_alarmed[incident.id] = true
+	_scene_counts.clear()
+	_refresh_incidents()
+	_refresh_units()
+	_refresh_clock()
+	_refresh_shift_goal()
+	_on_money_changed(_simulation.economy.money)
+	_hud.set_reputation(_simulation.economy.reputation)
+	_incident_panel.select(-1)
+	_unit_panel.select(-1)
+	_dispatch_panel.set_incident({})
+	_dispatch_panel.clear_selection()
+	_tactical_panel.set_incident({})
+	_tactical_panel.set_actions([])
+	_sync_pause_ui()
+	_update_touch_actions()
 	_refresh_hint()
 
 
@@ -1119,8 +1207,7 @@ func _on_speed_changed(speed: float) -> void:
 		_simulation.start()
 	if _tutorial != null and _simulation.running and _simulation.clock != null and not _simulation.clock.paused:
 		_tutorial.notify_action("start_shift")
-	if _touch_controls != null:
-		_touch_controls.set_paused(_simulation.clock != null and _simulation.clock.paused)
+	_sync_pause_ui()
 	_refresh_hint()
 
 
@@ -1129,9 +1216,19 @@ func _on_pause_toggled() -> void:
 		_simulation.clock.toggle_pause()
 	if _tutorial != null and _simulation.clock != null and not _simulation.clock.paused:
 		_tutorial.notify_action("start_shift")
-	if _touch_controls != null:
-		_touch_controls.set_paused(_simulation.clock != null and _simulation.clock.paused)
+	_sync_pause_ui()
 	_refresh_hint()
+
+
+## One source of truth for the pause buttons: the HUD and the floating touch
+## control always reflect the clock, whichever one the player used.
+func _sync_pause_ui() -> void:
+	if _simulation.clock == null:
+		return
+	if _hud != null:
+		_hud.set_speed_state(_simulation.clock.speed, _simulation.clock.paused)
+	if _touch_controls != null:
+		_touch_controls.set_paused(_simulation.clock.paused)
 
 
 func _refresh_incidents() -> void:
@@ -1175,6 +1272,9 @@ func _incident_row(incident: Incident) -> Dictionary:
 		"services": incident.definition.services,
 		"stage": incident.stage,
 		"casualties": incident.casualties,
+		"danger": incident.danger,
+		"progress": incident.progress_ratio(),
+		"units": incident.assigned_units.size(),
 	}
 
 
@@ -1266,6 +1366,9 @@ func _input(event: InputEvent) -> void:
 	elif _career_panel != null and _career_panel.visible:
 		_close_career()
 		accept_event()
+	elif _tutorial != null and _tutorial.is_active():
+		_tutorial.skip()
+		accept_event()
 
 
 func _on_map_tapped(world_position: Vector2) -> void:
@@ -1320,8 +1423,6 @@ func _on_touch_centre() -> void:
 
 func _on_touch_pause() -> void:
 	_on_pause_toggled()
-	if _simulation.clock != null:
-		_touch_controls.set_paused(_simulation.clock.paused)
 
 
 func _on_touch_dispatch() -> void:

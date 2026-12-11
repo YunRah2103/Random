@@ -195,17 +195,66 @@ func test_shift_completes_when_goals_done() -> String:
 
 func test_snapshot_round_trip() -> String:
 	var sim := _make_sim()
-	for i in 10:
+	for i in 12:
 		sim.tick(1.0)
+	sim._spawn_incident()
+	if sim.incidents.is_empty():
+		return "no incident to save"
+	var incident: Incident = sim.incidents.values()[0]
+	var unit_ids := sim.available_units_for(incident.id)
+	if unit_ids.is_empty() or not sim.dispatch_units(incident.id, [unit_ids[0]]):
+		return "could not dispatch a unit before saving"
+	for i in 4:
+		sim.tick(1.0)
+	incident.danger = 37.5
+	incident.progress_minutes = 4.25
+	incident.flags["pursuit"] = true
+	incident.action_counts["police_search"] = 1
+	incident.water_supply = 55.0
+	var saved_unit: Unit = sim.units[unit_ids[0]]
+	saved_unit.fatigue = 33.0
+	var saved_crew_ids: Array = []
+	for member in saved_unit.crew_members:
+		saved_crew_ids.append(member.id)
+	sim.clock.set_speed(4.0)
+	sim.clock.paused = true
 	var snap := sim.snapshot()
 	var other := Simulation.new()
-	other.setup(CityMapData.generate_synthetic(5, Vector2(900, 700)), "normal", 42)
+	other.setup(CityMapData.generate_synthetic(5, Vector2(900, 700)), "normal", 7)
 	if not other.restore(snap):
 		return "restore returned false"
 	if not is_equal_approx(other.clock.total_minutes, sim.clock.total_minutes):
 		return "clock was not restored"
+	if not is_equal_approx(other.clock.speed, 4.0) or not other.clock.paused:
+		return "clock speed/pause was not restored"
+	if not other.running:
+		return "running state was not restored"
 	if not is_equal_approx(other.economy.money, sim.economy.money):
 		return "money was not restored"
 	if other.units.size() != sim.units.size():
-		return "units were not restored"
+		return "unit count was not restored (%d vs %d)" % [other.units.size(), sim.units.size()]
+	var restored_unit: Unit = other.units.get(saved_unit.id)
+	if restored_unit == null:
+		return "the dispatched unit was not restored by id"
+	if restored_unit.state != saved_unit.state or restored_unit.target_incident_id != incident.id:
+		return "unit state/target was not restored"
+	if restored_unit.path.size() != saved_unit.path.size() or not is_equal_approx(restored_unit.fatigue, 33.0):
+		return "unit path/fatigue was not restored"
+	if restored_unit.crew_members.size() != saved_crew_ids.size():
+		return "crew members were not restored"
+	if other.incidents.size() != sim.incidents.size():
+		return "incident count was not restored"
+	var restored_incident: Incident = other.incidents.get(incident.id)
+	if restored_incident == null or restored_incident.definition.id != incident.definition.id:
+		return "the incident was not restored with its definition"
+	if not is_equal_approx(restored_incident.danger, 37.5) or not is_equal_approx(restored_incident.progress_minutes, 4.25):
+		return "incident danger/progress was not restored"
+	if not bool(restored_incident.flags.get("pursuit", false)) or int(restored_incident.action_counts.get("police_search", 0)) != 1:
+		return "incident tactical state was not restored"
+	if not is_equal_approx(restored_incident.water_supply, 55.0):
+		return "incident water supply was not restored"
+	if not restored_incident.assigned_units.has(saved_unit.id):
+		return "incident assigned units were not restored"
+	if other.next_incident_id <= incident.id:
+		return "next incident id was not advanced past the restored calls"
 	return ""

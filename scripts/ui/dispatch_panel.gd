@@ -206,6 +206,7 @@ func _rebuild_units() -> void:
 		var service := str(row.get("service", ""))
 		var checkbox := CheckBox.new()
 		checkbox.text = _unit_label(row)
+		checkbox.tooltip_text = checkbox.text
 		checkbox.clip_text = true
 		checkbox.custom_minimum_size = Vector2(0.0, _touch_height())
 		checkbox.focus_mode = Control.FOCUS_ALL
@@ -231,9 +232,14 @@ func _unit_label(row: Dictionary) -> String:
 	var unit_name := str(row.get("name", row.get("unit_name", "Unit %d" % id)))
 	var service := UiTheme.service_short_name(str(row.get("service", "")))
 	var label := "%s   [%s]" % [unit_name, service]
+	var eta := float(row.get("eta", -1.0))
+	if eta >= 0.0:
+		label += "   ~%dm" % maxi(1, roundi(eta))
 	var crew := str(row.get("crew", "")).strip_edges()
 	if not crew.is_empty():
 		label += "   crew " + crew
+	if float(row.get("fatigue", 0.0)) >= 60.0:
+		label += "   tired"
 	return label
 
 

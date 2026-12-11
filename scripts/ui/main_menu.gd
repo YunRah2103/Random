@@ -44,11 +44,10 @@ var _start_button: Button
 func _build_ui() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	var background := ColorRect.new()
-	background.color = UiTheme.BACKGROUND
-	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	background.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(background)
+	var backdrop := _MenuBackdrop.new()
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(backdrop)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -95,7 +94,32 @@ func _build_header(parent: VBoxContainer) -> void:
 	_subtitle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	parent.add_child(_subtitle_label)
 
+	parent.add_child(_service_legend())
 	parent.add_child(_rule())
+
+
+## Small POLICE / FIRE / MEDICAL legend that gives the title a game identity.
+func _service_legend() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", UiTheme.SPACE_LG)
+	for service in ["police", "fire", "ambulance"]:
+		var chip := HBoxContainer.new()
+		chip.add_theme_constant_override("separation", UiTheme.SPACE_SM)
+		var dot := ColorRect.new()
+		dot.color = UiTheme.service_color(service)
+		dot.custom_minimum_size = Vector2(8.0, 8.0)
+		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chip.add_child(dot)
+		var label := _label(
+			UiTheme.service_short_name(service).replace("POL", "POLICE").replace("MED", "MEDICAL"),
+			UiTheme.FONT_SIZE_XS,
+			UiTheme.MUTED
+		)
+		chip.add_child(label)
+		row.add_child(chip)
+	return row
 
 
 func _build_mode_section(parent: VBoxContainer) -> void:
@@ -478,3 +502,119 @@ func _rule() -> ColorRect:
 	line.custom_minimum_size = Vector2(0.0, 1.0)
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return line
+
+
+## Ambient dispatch-map backdrop: a dark street grid with a river, radar sweep
+## and pulsing incident pips. Drawn procedurally so it scales to any window.
+class _MenuBackdrop extends Control:
+	const REDRAW_INTERVAL := 0.08
+
+	var _sweep := 0.0
+	var _pulse := 0.0
+	var _accum := REDRAW_INTERVAL
+
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		set_process(true)
+
+
+	func _process(delta: float) -> void:
+		_accum += delta
+		if _accum < REDRAW_INTERVAL:
+			return
+		var step := _accum
+		_accum = 0.0
+		_sweep = fmod(_sweep + step * 0.6, TAU)
+		_pulse = fmod(_pulse + step * 1.4, TAU)
+		queue_redraw()
+
+
+	func _draw() -> void:
+		var w := size.x
+		var h := size.y
+		if w < 8.0 or h < 8.0:
+			return
+		draw_rect(Rect2(Vector2.ZERO, size), UiTheme.BACKGROUND)
+		var margin := minf(w, h) * 0.06
+		var cols := 7
+		var rows := maxi(5, roundi(cols * h / w))
+		var cell := Vector2((w - margin * 2.0) / float(cols), (h - margin * 2.0) / float(rows))
+		for cx in cols:
+			for cy in rows:
+				var variant := (cx * 13 + cy * 7 + cx * cy) % 17
+				var rect := Rect2(
+					Vector2(margin + cx * cell.x, margin + cy * cell.y) + Vector2(3.0, 3.0),
+					cell - Vector2(6.0, 6.0)
+				)
+				var fill := UiTheme.with_alpha(UiTheme.PANEL, 0.5)
+				if variant == 3:
+					fill = UiTheme.with_alpha(UiTheme.AMBULANCE, 0.05)
+				elif variant == 9:
+					fill = UiTheme.with_alpha(UiTheme.POLICE, 0.06)
+				draw_rect(rect, fill)
+		for cx in cols + 1:
+			var x := margin + cx * cell.x
+			draw_line(
+				Vector2(x, margin * 0.3),
+				Vector2(x, h - margin * 0.3),
+				UiTheme.with_alpha(UiTheme.BORDER, 0.7),
+				2.0 if cx % 3 == 0 else 1.0
+			)
+		for cy in rows + 1:
+			var y := margin + cy * cell.y
+			draw_line(
+				Vector2(margin * 0.3, y),
+				Vector2(w - margin * 0.3, y),
+				UiTheme.with_alpha(UiTheme.BORDER, 0.7),
+				2.0 if cy % 4 == 0 else 1.0
+			)
+		draw_line(
+			Vector2(-20.0, h * 0.9),
+			Vector2(w + 20.0, h * 0.18),
+			UiTheme.with_alpha(UiTheme.BORDER_STRONG, 0.55),
+			3.0
+		)
+		var river := PackedVector2Array([
+			Vector2(-30.0, h * 0.72),
+			Vector2(w * 0.2, h * 0.66),
+			Vector2(w * 0.38, h * 0.73),
+			Vector2(w * 0.58, h * 0.58),
+			Vector2(w * 0.78, h * 0.62),
+			Vector2(w + 30.0, h * 0.5),
+		])
+		draw_polyline(river, UiTheme.with_alpha(UiTheme.POLICE, 0.07), maxf(10.0, minf(w, h) * 0.03), true)
+		draw_polyline(river, UiTheme.with_alpha(UiTheme.POLICE, 0.14), 1.5, true)
+		var centre := Vector2(w * 0.74, h * 0.3)
+		var radius := minf(w, h) * 0.28
+		for ring in 3:
+			draw_arc(
+				centre,
+				radius * (0.45 + 0.27 * ring),
+				0.0,
+				TAU,
+				48,
+				UiTheme.with_alpha(UiTheme.POLICE, 0.06),
+				1.0
+			)
+		draw_line(centre, centre + Vector2(radius, 0.0).rotated(_sweep), UiTheme.with_alpha(UiTheme.POLICE, 0.12), 1.0)
+		draw_arc(centre, radius, _sweep - 0.5, _sweep, 16, UiTheme.with_alpha(UiTheme.POLICE, 0.16), 2.0)
+		var pips := [
+			[Vector2(0.16, 0.3), UiTheme.FIRE, 0.0],
+			[Vector2(0.84, 0.66), UiTheme.POLICE, 1.8],
+			[Vector2(0.28, 0.8), UiTheme.AMBULANCE, 3.4],
+		]
+		for pip in pips:
+			var point: Vector2 = pip[0] * Vector2(w, h)
+			var color: Color = pip[1]
+			var phase := fmod(_pulse + float(pip[2]), TAU)
+			draw_circle(point, 3.0, UiTheme.with_alpha(color, 0.55))
+			draw_arc(
+				point,
+				5.0 + phase * 3.0,
+				0.0,
+				TAU,
+				24,
+				UiTheme.with_alpha(color, maxf(0.0, 0.3 - phase * 0.04)),
+				1.2
+			)

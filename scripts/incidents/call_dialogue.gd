@@ -87,6 +87,22 @@ func reset() -> void:
 	_flags.clear()
 
 
+## Serializable dialogue state for saves: the current node and the flags set so far.
+func state_dict() -> Dictionary:
+	return {"node": _current, "flags": _flags.duplicate(true)}
+
+
+## Restores a state produced by [method state_dict]. An unknown node ends the call.
+func restore_state(state: Dictionary) -> void:
+	var node := str(state.get("node", ""))
+	_current = node if _nodes.has(node) else ""
+	_flags.clear()
+	var saved_flags: Variant = state.get("flags", {})
+	if saved_flags is Dictionary:
+		for key in saved_flags.keys():
+			_flags[key] = saved_flags[key]
+
+
 func _node_view(node_id: String) -> Dictionary:
 	if node_id.is_empty():
 		return _empty_view()

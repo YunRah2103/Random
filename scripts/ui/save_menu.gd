@@ -34,6 +34,8 @@ var _new_slot_name := ""
 var _card: PanelContainer
 var _title_label: Label
 var _mode_hint: Label
+var _mode_save_button: Button
+var _mode_load_button: Button
 var _list: VBoxContainer
 var _empty_label: Label
 var _new_slot_block: VBoxContainer
@@ -87,6 +89,11 @@ func _build_header(parent: VBoxContainer) -> void:
 	_title_label = _label("SAVE GAME", TITLE_FONT_SIZE, UiTheme.TEXT)
 	header.add_child(_title_label)
 	header.add_child(_spacer())
+
+	_mode_save_button = _make_mode_button("SAVE", MODE_SAVE)
+	header.add_child(_mode_save_button)
+	_mode_load_button = _make_mode_button("LOAD", MODE_LOAD)
+	header.add_child(_mode_load_button)
 
 	var close_button := Button.new()
 	close_button.text = "CLOSE"
@@ -164,6 +171,19 @@ func _build_new_slot(parent: VBoxContainer) -> void:
 	_new_slot_block.add_child(_new_slot_hint)
 
 
+## Small segmented SAVE / LOAD control in the header.
+func _make_mode_button(text: String, mode: String) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.toggle_mode = true
+	button.focus_mode = Control.FOCUS_ALL
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.custom_minimum_size = Vector2(56.0, MIN_TOUCH_SIZE)
+	button.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_XS)
+	button.pressed.connect(set_mode.bind(mode))
+	return button
+
+
 ## Switches between `"save"` and `"load"`; any other value is ignored.
 func set_mode(mode: String) -> void:
 	var normalised := mode.strip_edges().to_lower()
@@ -230,6 +250,10 @@ func _apply_mode() -> void:
 	var save_mode := _mode == MODE_SAVE
 	if _title_label != null:
 		_title_label.text = "SAVE GAME" if save_mode else "LOAD GAME"
+	if _mode_save_button != null:
+		_mode_save_button.set_pressed_no_signal(save_mode)
+	if _mode_load_button != null:
+		_mode_load_button.set_pressed_no_signal(not save_mode)
 	if _mode_hint != null:
 		if save_mode:
 			_mode_hint.text = "Choose a slot to overwrite, or create a new one below."
