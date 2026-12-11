@@ -60,17 +60,45 @@ func test_dispatch_and_pause_state() -> String:
 	root.add_child(controls)
 	var result := ""
 	controls.set_dispatch_available(false)
-	var dispatch_button: Button = _buttons(controls)[0]
-	if not dispatch_button.disabled:
+	if not controls._dispatch_button.disabled:
 		result = "dispatch should be disabled when unavailable"
 	else:
 		controls.set_dispatch_available(true)
-		if dispatch_button.disabled:
+		if controls._dispatch_button.disabled:
 			result = "dispatch should be enabled when available"
 		controls.set_paused(true)
-		var pause_button: Button = _buttons(controls)[1]
-		if pause_button.text != "▶":
-			result = "paused state should show a play icon, got '%s'" % pause_button.text
+		if controls._pause_button.text != "▶":
+			result = "paused state should show a play icon, got '%s'" % controls._pause_button.text
+	_despawn(controls)
+	return result
+
+
+func test_compact_grid_and_margins() -> String:
+	var controls := TouchControls.new()
+	var root: Window = (Engine.get_main_loop() as SceneTree).root
+	root.add_child(controls)
+	var result := ""
+	if controls._root.columns != 1:
+		result = "expanded cluster should be one column"
+	if not result.is_empty():
+		_despawn(controls)
+		return result
+	controls.set_compact(true)
+	if not controls.is_compact() or controls._root.columns != 2:
+		result = "compact cluster should use two columns"
+	controls.set_bottom_margin(368.0)
+	controls.set_right_margin(328.0)
+	if not is_equal_approx(controls._root.offset_bottom, -368.0):
+		result = "bottom margin was not applied"
+	if not is_equal_approx(controls._root.offset_right, -328.0):
+		result = "right margin was not applied"
+	var compact_size := controls.cluster_size()
+	controls.set_compact(false)
+	var expanded_size := controls.cluster_size()
+	if compact_size.x <= expanded_size.x:
+		result = "compact cluster should be wider but shorter than the stack"
+	if compact_size.y >= expanded_size.y:
+		result = "compact cluster should be shorter than the stack"
 	_despawn(controls)
 	return result
 

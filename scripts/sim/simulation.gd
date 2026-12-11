@@ -129,11 +129,20 @@ func dispatch_units(incident_id: int, unit_ids: Array[int]) -> bool:
 	var incident: Incident = incidents[incident_id]
 	if unit_ids.is_empty():
 		return false
-	if not dispatch.assign(unit_ids, incident):
-		return false
-	incident.assign_units(unit_ids)
-	incident_updated.emit(incident)
+	# Keep only units that can still respond; a suggested unit may have been
+	# taken by another call since the dispatch list was built.
+	var responsive: Array[int] = []
 	for unit_id in unit_ids:
+		var unit: Unit = units.get(unit_id)
+		if unit != null and unit.is_available() and not responsive.has(unit_id):
+			responsive.append(unit_id)
+	if responsive.is_empty():
+		return false
+	if not dispatch.assign(responsive, incident):
+		return false
+	incident.assign_units(responsive)
+	incident_updated.emit(incident)
+	for unit_id in responsive:
 		if units.has(unit_id):
 			unit_updated.emit(units[unit_id])
 	return true

@@ -4,6 +4,7 @@ extends Control
 var _simulation := Simulation.new()
 var _city_view: CityView
 var _unit_layer: UnitLayer
+var _incident_layer: IncidentLayer
 var _day_night: DayNightLayer
 var _traffic_layer: TrafficVisuals
 var _weather_layer: WeatherLayer
@@ -37,6 +38,8 @@ var _stacked := false
 var _selected_incident_id := -1
 var _selected_unit_id := -1
 var _incident_rows: Dictionary = {}
+## On-scene unit count per incident, used to announce the first arrival.
+var _scene_counts: Dictionary = {}
 var _dialogue_incident_id := -1
 var _modes: GameModes = null
 var _menu: MainMenu = null
@@ -129,6 +132,9 @@ func _build_ui() -> void:
 		_weather_layer = WeatherLayer.new()
 		_weather_layer.name = "WeatherLayer"
 		_city_view.camera.add_child(_weather_layer)
+		_incident_layer = IncidentLayer.new()
+		_incident_layer.name = "IncidentLayer"
+		_city_view.camera.add_child(_incident_layer)
 		_unit_layer = UnitLayer.new()
 		_unit_layer.name = "UnitLayer"
 		_city_view.camera.add_child(_unit_layer)
@@ -179,14 +185,17 @@ func _build_ui() -> void:
 	_dispatch_panel = DispatchPanel.new()
 	_dispatch_panel.name = "Dispatch"
 	_dispatch_panel.dispatch_requested.connect(_on_dispatch_requested)
+	_dispatch_panel.selection_changed.connect(_on_dispatch_selection_changed)
 
 	_tactical_panel = TacticalPanel.new()
 	_tactical_panel.name = "Tactical"
 	_tactical_panel.action_requested.connect(_on_action_requested)
+	_tactical_panel.next_call_requested.connect(_on_next_call_requested)
 
 	_dialogue_panel = DialoguePanel.new()
 	_dialogue_panel.visible = false
 	_dialogue_panel.choice_selected.connect(_on_dialogue_choice)
+	_dialogue_panel.closed.connect(_on_dialogue_closed)
 	add_child(_dialogue_panel)
 
 	_management_panel = ManagementPanel.new()
@@ -368,6 +377,7 @@ func _on_incident_created(incident: Incident) -> void:
 	# Do not yank the player away from a call they are already handling.
 	if _selected_incident_id < 0 or not _simulation.incidents.has(_selected_incident_id):
 		_focus_tray_tab(_incident_panel)
+		_focus_map_on(incident.position)
 
 
 func _on_incident_changed(incident: Incident) -> void:
@@ -383,23 +393,51 @@ func _on_incident_changed(incident: Incident) -> void:
 func _on_incident_closed(incident: Incident, report: Dictionary) -> void:
 	_incident_rows.erase(incident.id)
 	_alarmed.erase(incident.id)
+	_scene_counts.erase(incident.id)
+	var was_selected := _selected_incident_id == incident.id
 	if _toasts != null:
 		if bool(report.get("success", false)):
 			var reward := 400.0 + float(report.get("score", 0)) * 5.0
 			_toasts.push("Resolved: %s  +$%d" % [incident.definition.title, roundi(reward)], "success", 5.0)
 		else:
 			_toasts.push("Call failed: %s" % incident.definition.title, "danger", 5.0)
-	if _selected_incident_id == incident.id:
+	if was_selected:
 		_selected_incident_id = -1
 		_dialogue_incident_id = -1
 		_dispatch_panel.set_incident({})
 		_tactical_panel.set_incident({})
 		_tactical_panel.set_actions([])
 		_dialogue_panel.visible = false
+		if _tutorial != null:
+			_tutorial.set_suspended(false)
 	_refresh_incidents()
 	_refresh_units()
 	_refresh_shift_goal()
 	_refresh_hint()
+	_update_touch_actions()
+	# Keep the outcome on screen so the reward is visible after the call closes.
+	if was_selected:
+		_tactical_panel.show_result(incident.definition.title, report)
+		_focus_tray_tab(_tactical_panel)
+
+
+func _on_next_call_requested() -> void:
+	_focus_tray_tab(_incident_panel)
+	if not _simulation.incidents.is_empty():
+		var next_incident: Incident = _simulation.incidents.values()[0]
+		_incident_panel.select(next_incident.id)
+		_on_incident_selected(next_incident.id)
+	else:
+		_refresh_hint()
+
+
+func _on_dispatch_selection_changed(unit_ids: Array[int]) -> void:
+	if unit_ids.is_empty():
+		_selected_unit_id = -1
+	else:
+		_selected_unit_id = unit_ids[0]
+		if _unit_panel != null:
+			_unit_panel.select(_selected_unit_id)
 	_update_touch_actions()
 
 
@@ -410,10 +448,12 @@ func _on_unit_changed(_unit: Unit) -> void:
 func _on_incident_selected(id: int) -> void:
 	_selected_incident_id = id
 	_dialogue_incident_id = -1
+	_scene_counts.erase(id)
 	if not _simulation.incidents.has(id):
 		return
 	var incident: Incident = _simulation.incidents[id]
 	_show_incident(incident)
+	_focus_map_on(incident.position)
 	_refresh_hint()
 	_update_touch_actions()
 	_focus_tray_tab(_dispatch_panel)
@@ -462,6 +502,15 @@ func _show_incident(incident: Incident) -> void:
 	var scene_total := 0
 	for count in on_scene.values():
 		scene_total += int(count)
+	var had_baseline := _scene_counts.has(incident.id)
+	var previous_scene := int(_scene_counts.get(incident.id, 0))
+	_scene_counts[incident.id] = scene_total
+	if had_baseline and scene_total > previous_scene:
+		if _toasts != null:
+			_toasts.push("Unit on scene - tactical actions ready", "success", 4.0)
+		if _audio != null:
+			_audio.play("radio_squelch")
+		_focus_tray_tab(_tactical_panel)
 	if scene_total > 0:
 		_tactical_panel.set_status("Units on scene: %d - actions below are live." % scene_total)
 	elif not incident.assigned_units.is_empty():
@@ -474,6 +523,8 @@ func _show_incident(incident: Incident) -> void:
 		_dialogue_panel.show_call(incident.dialogue.current_text(), choices)
 		_dialogue_panel.visible = true
 		_dialogue_incident_id = incident.id
+		if _tutorial != null:
+			_tutorial.set_suspended(true)
 		if _audio != null:
 			_audio.play("radio_squelch")
 
@@ -760,9 +811,9 @@ func _on_action_requested(action_id: String) -> void:
 	if _simulation.incidents.has(_selected_incident_id):
 		_show_incident(_simulation.incidents[_selected_incident_id])
 	else:
+		# The call closed (and its result card is already on screen) - do not
+		# wipe that card by clearing the tactical panel here.
 		_selected_incident_id = -1
-		_tactical_panel.set_incident({})
-		_tactical_panel.set_actions([])
 
 
 func _update_unit_layer(delta: float) -> void:
@@ -785,6 +836,21 @@ func _update_unit_layer(delta: float) -> void:
 	if _day_night != null and _simulation.clock != null:
 		_day_night.set_view_rect(_city_view.camera.visible_world_rect())
 		_day_night.set_hour(_simulation.clock.total_minutes / 60.0)
+	if _incident_layer != null:
+		var incident_rows: Array[Dictionary] = []
+		for incident in _simulation.incidents.values():
+			incident_rows.append({
+				"id": incident.id,
+				"position": incident.position,
+				"severity": incident.severity,
+				"title": incident.definition.title,
+				"stage": incident.stage,
+			})
+		_incident_layer.set_zoom_level(_city_view.camera.zoom_level())
+		_incident_layer.set_view_rect(_city_view.camera.visible_world_rect())
+		_incident_layer.set_incidents(incident_rows)
+		_incident_layer.set_selected(_selected_incident_id)
+		_incident_layer.advance(delta if _simulation.running else 0.0)
 	if _traffic_layer != null:
 		_traffic_layer.set_traffic(_simulation.traffic)
 		_traffic_layer.set_view_rect(_city_view.camera.visible_world_rect())
@@ -811,6 +877,15 @@ func _on_dialogue_choice(index: int) -> void:
 		_dialogue_incident_id = -1
 	else:
 		_dialogue_panel.show_call(str(node.get("text", "")), node.get("choices", []))
+
+
+func _on_dialogue_closed() -> void:
+	# Keep `_dialogue_incident_id` pointing at this call: the periodic UI
+	# refresh must not re-open a dialogue the player just closed. Selecting
+	# the call again resets it explicitly.
+	if _tutorial != null:
+		_tutorial.set_suspended(false)
+	_refresh_hint()
 
 
 func _is_dialogue_finished(incident_id: int) -> bool:
@@ -845,6 +920,16 @@ func _refresh_incidents() -> void:
 	for row in _incident_rows.values():
 		rows.append(row)
 	_incident_panel.set_incidents(rows)
+	_update_calls_tab_title(rows.size())
+
+
+func _update_calls_tab_title(count: int) -> void:
+	if _narrow_tabs == null or _incident_panel == null:
+		return
+	var index := _narrow_tabs.get_tab_idx_from_control(_incident_panel)
+	if index < 0:
+		return
+	_narrow_tabs.set_tab_title(index, "Calls (%d)" % count if count > 0 else "Calls")
 
 
 func _refresh_units() -> void:
@@ -897,12 +982,15 @@ func _apply_layout() -> void:
 			_place_in_columns(true)
 	else:
 		_resize_tabs(mode, dock)
-	# Touch cluster margin follows the tray on every resize (rotation, keyboard).
+	# Touch cluster follows the tray on every resize (rotation, keyboard) and
+	# switches to a compact two-column grid on phones.
 	if _touch_controls != null:
-		if stacked and mode == "phone_portrait":
-			_touch_controls.set_bottom_margin(_tray_height(dock) + 8.0)
-		else:
-			_touch_controls.set_bottom_margin(16.0)
+		_touch_controls.set_compact(MobileLayout.touch_cluster_compact(mode))
+		var tray_height := _tray_height(dock) if stacked else 0.0
+		var tray_width := _sheet_width(mode) if stacked else 0.0
+		var margins := MobileLayout.touch_cluster_margins(mode, tray_height, tray_width)
+		_touch_controls.set_bottom_margin(margins.y)
+		_touch_controls.set_right_margin(margins.x)
 
 
 ## Panel-internal density: phones portrait use the compact narrow widgets,
@@ -938,6 +1026,25 @@ func _apply_content_scale() -> void:
 		window.content_scale_factor = factor
 
 
+## Back / Escape closes the topmost overlay before the platform quits the app.
+func _input(event: InputEvent) -> void:
+	if not event.is_action_pressed("ui_cancel"):
+		return
+	if _dialogue_panel != null and _dialogue_panel.visible:
+		_dialogue_panel.close_panel()
+		_dialogue_panel.visible = false
+		accept_event()
+	elif _management_panel != null and _management_panel.visible:
+		_close_management()
+		accept_event()
+	elif _save_menu != null and _save_menu.visible:
+		_close_save_menu()
+		accept_event()
+	elif _career_panel != null and _career_panel.visible:
+		_close_career()
+		accept_event()
+
+
 func _on_map_tapped(world_position: Vector2) -> void:
 	if _city_view == null or _city_view.camera == null:
 		return
@@ -969,6 +1076,12 @@ func _on_map_tapped(world_position: Vector2) -> void:
 func _on_touch_zoom(factor: float) -> void:
 	if _city_view != null and _city_view.camera != null:
 		_city_view.camera.zoom_at(size * 0.5, factor)
+
+
+func _focus_map_on(world_position: Vector2) -> void:
+	if _city_view == null or _city_view.camera == null:
+		return
+	_city_view.camera.centre_on(world_position)
 
 
 func _on_touch_centre() -> void:
@@ -1097,6 +1210,7 @@ func _place_in_tabs(mode: String, dock: Dictionary) -> void:
 	_narrow_tabs.visible = true
 	_resize_tabs(mode, dock)
 	_place(_incident_panel, _narrow_tabs)
+	_update_calls_tab_title(_incident_rows.size())
 	_place(_unit_panel, _narrow_tabs)
 	_place(_dispatch_panel, _narrow_tabs)
 	_place(_tactical_panel, _narrow_tabs)

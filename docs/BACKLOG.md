@@ -49,7 +49,27 @@ Living backlog. `[x]` done, `[~]` in progress, `[ ]` pending. The lead updates i
 - [ ] Animated vehicles on roads (not just markers), traffic jams and weather visuals
 - [ ] Interactive call dialogue with branching outcomes wired into every panel
 - [ ] Save slots and autosave, pause menu, settings (audio, controls, touch scaling)
-- [ ] Tutorial / first shift onboarding
+- [x] Tutorial / first shift onboarding - action-gated tour verified end-to-end (select, dispatch, tactical)
+
+## Overnight quality overhaul - touch loop (this run)
+
+- [x] Phone-first shell verified at 480x900 and 900x480 (bottom tray in portrait, right tray in landscape)
+- [x] Compact two-column map touch cluster that never covers the tray or HUD in either orientation
+- [x] Single-row landscape HUD so the tray regains 48 px
+- [x] Incident markers on the map: severity fill, stage ring, pulse and the selected call's title
+- [x] Incoming/selected calls centre the map so the list and the map stay connected
+- [x] Call-loop feedback: Calls tab count, arrival hand-off, persistent resolution/reward card with NEXT CALL
+- [x] One-tap ALL in Dispatch; ticked units now enable the floating DISPATCH button
+- [x] Mixed dispatch selection skips units taken by another call instead of failing the whole batch
+- [x] Tutorial suspends while a caller dialogue needs the space, then resumes
+- [x] Back/Escape closes the dialogue and overlays before the app exits
+- [x] Real touch-event tests on the map (tap selects, drag pans without selecting) plus pointer-driven widget tests in both orientations
+- [x] Tactical actions sorted with enabled actions first
+- [ ] Physical Android device playtest - no device in this environment; touch is exercised with synthetic InputEventScreenTouch events
+- [ ] Cartography contrast and park/water/road labels - still a dedicated pass (portrait map reads dim)
+- [ ] Audio volume/settings UI
+- [ ] Full shift end summary and career screen
+
 
 ## Milestone 4 - Performance and hardening
 

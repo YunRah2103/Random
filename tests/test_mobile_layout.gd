@@ -122,6 +122,29 @@ func test_sheet_rect() -> String:
 	return ""
 
 
+func test_touch_cluster_policy() -> String:
+	if not MobileLayout.touch_cluster_compact("phone_portrait"):
+		return "phone portrait should use the compact touch grid"
+	if not MobileLayout.touch_cluster_compact("phone_landscape"):
+		return "phone landscape should use the compact touch grid"
+	if MobileLayout.touch_cluster_compact("desktop"):
+		return "desktop should not use the compact touch grid"
+	var portrait := MobileLayout.touch_cluster_margins("phone_portrait", 360.0, 300.0)
+	if not is_equal_approx(portrait.y, 368.0):
+		return "portrait cluster should sit above the tray, got %f" % portrait.y
+	if not is_equal_approx(portrait.x, 16.0):
+		return "portrait cluster should keep a 16 px right margin"
+	var landscape := MobileLayout.touch_cluster_margins("phone_landscape", 360.0, 320.0)
+	if not is_equal_approx(landscape.x, 328.0):
+		return "landscape cluster should sit left of the tray, got %f" % landscape.x
+	if not is_equal_approx(landscape.y, 16.0):
+		return "landscape cluster should keep a 16 px bottom margin"
+	var desktop := MobileLayout.touch_cluster_margins("desktop", 360.0, 320.0)
+	if desktop != Vector2(16.0, 16.0):
+		return "desktop cluster should use plain margins"
+	return ""
+
+
 func test_content_scale_factor() -> String:
 	if MobileLayout.content_scale_factor(Vector2(1280, 720)) != 1.0:
 		return "desktop should keep scale 1"

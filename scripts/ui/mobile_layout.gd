@@ -82,6 +82,22 @@ static func safe_rect(viewport: Vector2, insets: Rect2i) -> Rect2:
 	return Rect2(Vector2(insets.position), Vector2(width, height))
 
 
+## Converts the platform's physical safe area into logical-pixel insets:
+## `position` is the left/top inset and `size` is the right/bottom inset, the
+## shape [method safe_rect] and [method mode_for] expect.
+static func insets_from_safe_area(window_size: Vector2i, safe_area: Rect2i, logical_size: Vector2) -> Rect2i:
+	if window_size.x <= 0 or window_size.y <= 0:
+		return Rect2i()
+	if safe_area.size.x <= 0 or safe_area.size.y <= 0:
+		return Rect2i()
+	var scale := Vector2(logical_size) / Vector2(window_size)
+	var left := roundi(float(safe_area.position.x) * scale.x)
+	var top := roundi(float(safe_area.position.y) * scale.y)
+	var right := roundi(float(window_size.x - safe_area.position.x - safe_area.size.x) * scale.x)
+	var bottom := roundi(float(window_size.y - safe_area.position.y - safe_area.size.y) * scale.y)
+	return Rect2i(maxi(left, 0), maxi(top, 0), maxi(right, 0), maxi(bottom, 0))
+
+
 ## Phones and tablets stack panels in the tray instead of side columns.
 static func should_stack_panels(mode: String) -> bool:
 	var resolved := _valid_mode(mode)
@@ -96,6 +112,22 @@ static func tray_tabs(mode: String) -> Array[String]:
 	if resolved == "tablet":
 		return ["Calls", "Units", "Dispatch", "Tactical"]
 	return []
+
+
+## Whether the floating map controls should use the two-column phone grid.
+static func touch_cluster_compact(mode: String) -> bool:
+	return _valid_mode(mode).begins_with("phone")
+
+
+## Screen-edge margins for the floating map controls so they never cover the
+## tab tray: above it in portrait, left of it in landscape/tablet.
+static func touch_cluster_margins(mode: String, tray_height: float, tray_width: float) -> Vector2:
+	var resolved := _valid_mode(mode)
+	if resolved == "phone_portrait":
+		return Vector2(16.0, maxf(tray_height, 0.0) + 8.0)
+	if resolved == "phone_landscape" or resolved == "tablet":
+		return Vector2(maxf(tray_width, 0.0) + 8.0, 16.0)
+	return Vector2(16.0, 16.0)
 
 
 ## Rectangle of the draggable bottom sheet inside the viewport.

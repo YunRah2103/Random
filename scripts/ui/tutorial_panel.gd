@@ -244,6 +244,13 @@ func is_active() -> bool:
 	return _active
 
 
+## Temporarily hides the card (for example while a call dialogue needs the
+## space) without ending the tutorial. `false` restores it.
+func set_suspended(suspended: bool) -> void:
+	if _card != null:
+		_card.visible = not suspended and _active
+
+
 ## Optional context shown above the progress bar, for example the district.
 func set_context(text: String) -> void:
 	_context = text.strip_edges()

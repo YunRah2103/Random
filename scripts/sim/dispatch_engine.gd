@@ -84,14 +84,18 @@ func assign(unit_ids: Array[int], incident) -> bool:
 		seen[unit_id] = true
 		var unit: Unit = units.get(unit_id)
 		if unit == null or not unit.is_available():
-			return false
+			# A suggested unit may have been taken by another call since the
+			# list was built; send the rest instead of failing the whole batch.
+			continue
 		var from_node := network.nearest_node(unit.position)
 		if from_node < 0:
-			return false
+			continue
 		var path := network.shortest_path(from_node, target_node)
 		if path.is_empty():
-			return false
+			continue
 		planned.append({"unit": unit, "path": path})
+	if planned.is_empty():
+		return false
 	var incident_id := _incident_id(incident)
 	for entry in planned:
 		var assigned_unit: Unit = entry["unit"]

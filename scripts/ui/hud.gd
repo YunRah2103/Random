@@ -183,7 +183,9 @@ func _on_layout_mode_changed(mode: String) -> void:
 	if fast_button != null:
 		fast_button.visible = mode != "narrow"
 
-	if mode != "wide":
+	# Only the narrow phone layout stacks the speed row; landscape phones have
+	# enough width for a single compact bar, which gives the tray 48 px back.
+	if mode == "narrow":
 		if _speed_buttons.get_parent() != _speed_row:
 			_speed_buttons.reparent(_speed_row, false)
 		if _hint_label.get_parent() != _speed_row:

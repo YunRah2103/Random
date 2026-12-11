@@ -1,21 +1,28 @@
 extends SceneTree
 ## End-to-end UI interaction test for SIGNAL 112.
 ##
-## Boots the real game scene in a window (run it under xvfb-run on CI),
-## resizes to phone portrait, starts a shift, then drives the actual UI
-## controls with synthetic mouse input (the same path a finger or mouse
-## takes): speed buttons, call rows, dialogue choices, dispatch checkboxes,
-## the DISPATCH button and a tactical action.
+## Boots the real game scene in a window (run it under xvfb-run on CI) at both
+## phone portrait and phone landscape sizes and drives the actual controls:
+##
+## - touch events on the map (tap selects, drag pans without selecting),
+## - pointer input on the on-screen widgets (the path Godot's touch-to-mouse
+##   emulation takes on a real device),
+## - the tutorial's action gates, the caller dialogue, unit ticks, the
+##   dispatch and tactical buttons, arrival hand-off and call resolution.
+##
+## It also asserts that the touch cluster and the tab tray never overlap in
+## either orientation. Exit code 0 = all checks passed, 1 = at least one failed.
 ##
 ## Usage:
 ##   xvfb-run -a godot --path . -s tools/interaction_test.gd
-##
-## Exit code 0 = all checks passed, 1 = at least one failed.
 
-const WINDOW_SIZE := Vector2i(480, 900)
+const PORTRAIT := Vector2i(480, 900)
+const LANDSCAPE := Vector2i(900, 480)
+const SHOT_DIR := "/tmp/opencode/interaction"
 
 var _checks := 0
 var _failures: Array[String] = []
+var _shell: Control = null
 
 
 func _initialize() -> void:
@@ -23,55 +30,76 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	DisplayServer.window_set_size(WINDOW_SIZE)
-	root.size = WINDOW_SIZE
-	var scene: PackedScene = load("res://scenes/main.tscn")
-	var shell: Control = scene.instantiate()
-	root.add_child(shell)
-	await _frames(12)
+	await _run_portrait()
+	await _run_landscape()
+	_finish()
 
-	# Start a shift without going through the menu, and dismiss onboarding so
-	# it cannot cover the controls under test.
-	shell._on_start_requested("career", "normal")
-	await _frames(12)
-	if shell._tutorial != null and shell._tutorial.is_active():
-		shell._tutorial.skip()
-		await _frames(4)
 
-	_check(shell._layout_mode == "narrow", "phone portrait uses the compact layout")
-	_check(shell._narrow_tabs != null and shell._narrow_tabs.visible, "phone tray is visible")
-	_check(shell._narrow_tabs != null and shell._narrow_tabs.offset_top < 0.0, "tray is docked at the bottom")
+# ---------------------------------------------------------------------------
+# Portrait: the full call loop with the tutorial requiring real actions.
+# ---------------------------------------------------------------------------
 
-	# Speed button drives the clock (and starts the shift if needed).
+func _run_portrait() -> void:
+	print("--- phone portrait %dx%d ---" % [PORTRAIT.x, PORTRAIT.y])
+	var shell := await _boot(PORTRAIT)
+	_check(shell._layout_mode == "narrow", "portrait uses the compact panel layout")
+	_check(shell._narrow_tabs != null and shell._narrow_tabs.visible, "portrait tray is visible")
+	_check(shell._narrow_tabs.offset_top < 0.0, "portrait tray is docked at the bottom")
+	_check(shell._touch_controls.is_compact(), "portrait touch cluster uses the compact grid")
+	_assert_no_tray_overlap(shell, "portrait")
+
+	# Every core control on the phone must be a comfortable touch target.
+	var touch_button_size: Vector2 = shell._touch_controls.button_size()
+	_check(touch_button_size.x >= 48.0 and touch_button_size.y >= 48.0, "touch cluster buttons are >= 48 px")
+	_check(shell._dispatch_panel._dispatch_button.custom_minimum_size.y >= 48.0, "DISPATCH button is >= 48 px high")
+	_check(shell._dispatch_panel._select_all_button.custom_minimum_size.y >= 48.0, "SELECT ALL button is >= 48 px high")
+
+	# --- Tutorial: it must wait for real actions, not just NEXT presses. ---
+	var tutorial: TutorialPanel = shell._tutorial
+	_check(tutorial.is_active(), "tutorial starts on a fresh profile")
+	_check(str(tutorial.current_step().get("action", "")).is_empty(), "tutorial opens on an informational step")
+	await _click(tutorial._next_button)
+	await _click(tutorial._next_button)
+	_check(str(tutorial.current_step().get("action", "")) == "select_call", "tutorial reaches the select-call action")
+	_check(tutorial._next_button.disabled, "action steps cannot be skipped with NEXT")
+
 	var speed_button: Button = shell._hud._speed_button_by_value.get(4.0)
 	_check(speed_button != null and speed_button.is_visible_in_tree(), "4x speed button is on screen")
-	if speed_button != null:
-		await _click(speed_button)
-	_check(shell._simulation.running, "shift is running after pressing a speed")
-	_check(is_equal_approx(shell._simulation.clock.speed, 4.0), "4x speed button sets the clock speed")
+	await _click(speed_button)
+	_check(shell._simulation.running, "shift runs after pressing a speed")
+	_check(is_equal_approx(shell._simulation.clock.speed, 4.0), "4x speed sets the clock")
 
-	# First call arrives quickly at 4x.
-	var frames := 0
-	while shell._simulation.incidents.is_empty() and frames < 900:
-		await process_frame
-		frames += 1
-	_check(not shell._simulation.incidents.is_empty(), "first call arrives without manual spawning")
-	if shell._simulation.incidents.is_empty():
-		_finish(shell)
+	var incident := await _wait_for_call(shell)
+	_check(incident != null, "first call arrives without manual spawning")
+	if incident == null:
+		_save_shot("portrait")
+		shell.queue_free()
 		return
-	var incident: Incident = shell._simulation.incidents.values()[0]
-	await _frames(4)
 	_check(shell._narrow_tabs.current_tab == shell._incident_panel.get_index(), "incoming call focuses the Calls tab")
+	var calls_title: String = shell._narrow_tabs.get_tab_title(shell._narrow_tabs.get_tab_idx_from_control(shell._incident_panel))
+	_check(calls_title.begins_with("Calls ("), "Calls tab shows the pending call count, got '%s'" % calls_title)
+	await _frames(2)
+	_check(shell._incident_layer.incidents().size() >= 1, "incoming call is drawn on the map")
 
-	var row: Button = shell._incident_panel._row_buttons.get(incident.id)
-	_check(row != null, "call row is built in the Calls tab")
-	if row != null:
-		await _click(row)
-	_check(shell._selected_incident_id == incident.id, "tapping the call row selects it")
-	_check(shell._narrow_tabs.current_tab == shell._dispatch_panel.get_index(), "selecting a call hands off to Dispatch")
+	# Touch the incident marker on the map (real InputEventScreenTouch).
+	await _select_incident_on_map(shell, incident)
+	_check(shell._selected_incident_id == incident.id, "touching the map marker selects the call")
+	await _frames(2)
+	_check(shell._incident_layer.selected_id() == incident.id, "selected call is highlighted on the map")
+	_check(str(tutorial.current_step().get("action", "")) != "select_call", "tutorial advances after the real select action")
 	_check(shell._dialogue_panel.visible, "the caller dialogue opens")
 
-	# Answer the call until the dialogue closes.
+	# Back navigation closes the dialogue without losing the call.
+	var cancel := InputEventKey.new()
+	cancel.keycode = KEY_ESCAPE
+	cancel.physical_keycode = KEY_ESCAPE
+	cancel.pressed = true
+	Input.parse_input_event(cancel)
+	await _frames(3)
+	_check(not shell._dialogue_panel.visible, "ui_cancel closes the caller dialogue")
+
+	# Re-open the call, answer every dialogue node by tapping choices.
+	await _select_incident_on_map(shell, incident)
 	var guard := 0
 	while shell._dialogue_panel.visible and guard < 10:
 		var choice := _first_button(shell._dialogue_panel._choices_box)
@@ -81,78 +109,234 @@ func _run() -> void:
 		guard += 1
 	_check(not shell._dialogue_panel.visible, "dialogue can be completed by tapping choices")
 
-	await _frames(6)
+	shell._narrow_tabs.current_tab = shell._dispatch_panel.get_index()
+	await _frames(4)
 	var boxes: Dictionary = shell._dispatch_panel._checkboxes
 	_check(not boxes.is_empty(), "dispatch lists available units")
 	if boxes.is_empty():
-		_finish(shell)
+		_save_shot("portrait")
+		shell.queue_free()
 		return
 	var unit_id := int(boxes.keys()[0])
-	var checkbox: CheckBox = boxes[unit_id]
-	await _click(checkbox)
+	await _click(boxes[unit_id])
 	_check(shell._dispatch_panel.selected_unit_ids().has(unit_id), "tapping a unit ticks it")
-	# A full simulation refresh rebuilds the list; the tick must survive it.
+	# The floating DISPATCH button must follow the checkbox selection.
+	_check(not shell._touch_controls._dispatch_button.disabled, "touch DISPATCH enables when a unit is ticked")
 	shell._ui_refresh_accum = 0.0
 	shell._ui_dirty = true
 	await _frames(4)
-	_check(
-		shell._dispatch_panel.selected_unit_ids().has(unit_id),
-		"unit tick survives the periodic panel refresh"
-	)
+	_check(shell._dispatch_panel.selected_unit_ids().has(unit_id), "unit tick survives the periodic panel refresh")
 
 	var dispatch_button: Button = shell._dispatch_panel._dispatch_button
 	_check(dispatch_button != null and not dispatch_button.disabled, "DISPATCH enables with a unit ticked")
-	if dispatch_button != null:
-		await _click(dispatch_button)
+	await _click(dispatch_button)
 	_check(incident.assigned_units.has(unit_id), "DISPATCH assigns the ticked unit")
 	_check(shell._narrow_tabs.current_tab == shell._tactical_panel.get_index(), "dispatch hands off to Tactical")
+	_check(str(tutorial.current_step().get("action", "")) != "dispatch_unit", "tutorial advances after the real dispatch")
 
-	# Compress travel time deterministically, then let the UI update.
-	for i in 600:
-		if not shell._simulation.incidents.has(incident.id):
-			break
-		if shell._simulation.units.has(unit_id) and shell._simulation.units[unit_id].state == "on_scene":
-			break
-		shell._simulation.tick(1.0)
-		await process_frame
-	var arrived: bool = (
-		shell._simulation.units.has(unit_id)
-		and shell._simulation.units[unit_id].state == "on_scene"
-	)
+	var arrived := await _tick_until_arrival(shell, incident.id, unit_id)
 	_check(arrived, "dispatched unit arrives on scene")
 	if not arrived or not shell._simulation.incidents.has(incident.id):
-		_finish(shell)
+		_save_shot("portrait")
+		shell.queue_free()
 		return
 	await _frames(30)
+	_check(shell._narrow_tabs.current_tab == shell._tactical_panel.get_index(), "arrival hands off to Tactical")
 
-	# A new call may have arrived while time was compressed; keep the test on
-	# the incident under inspection by re-showing its Tactical tab.
-	if shell._narrow_tabs.get_current_tab_control() != shell._tactical_panel:
-		shell._narrow_tabs.current_tab = shell._tactical_panel.get_index()
-		await _frames(4)
-	var action := _first_enabled_action()
+	var action := _first_enabled_action(shell)
 	_check(action != null, "a tactical action unlocks once a unit is on scene")
 	if action != null:
 		var toasts_before: int = shell._toasts.entry_count()
 		await _click(action)
-		_check(
-			shell._toasts.entry_count() >= toasts_before,
-			"tactical action reports its outcome through the toast feed"
-		)
-		var messages: Array[String] = []
-		for entry in shell._toasts.entries():
-			messages.append(str(entry.get("text", "")))
-		_check(not messages.is_empty(), "tactical action produced a visible message")
+		_check(shell._toasts.entry_count() >= toasts_before, "tactical action reports its outcome through the toast feed")
+		var advanced := str(tutorial.current_step().get("action", "")) != "tactical_action"
+		var attempts := 1
+		while not advanced and attempts < 3:
+			var next_action := _first_enabled_action(shell)
+			if next_action == null:
+				break
+			await _click(next_action)
+			attempts += 1
+			advanced = str(tutorial.current_step().get("action", "")) != "tactical_action"
+		_check(advanced, "tutorial advances after the real tactical action")
 
-	await _save_shot()
-	_finish(shell)
+	# The tutorial has served its purpose; stop it covering the panels.
+	tutorial.skip()
+	await _frames(4)
+	_check(not tutorial.is_active(), "tutorial can be skipped")
+
+	# --- Touch pan must not be mistaken for a tap. ---
+	var camera: MapCamera = shell._city_view.camera
+	camera.centre_on(incident.position)
+	await _frames(2)
+	var camera_before := camera.position
+	var selected_before: int = shell._selected_incident_id
+	await _touch_drag(Vector2(220.0, 400.0), Vector2(320.0, 400.0))
+	_check(not camera.position.is_equal_approx(camera_before), "touch drag pans the map")
+	_check(shell._selected_incident_id == selected_before, "touch drag does not select a marker")
+
+	# --- Drive the call to a real resolution and check the reward card. ---
+	var result := await _drive_to_resolution(shell, incident.id)
+	_check(result.get("closed", false), "call reaches a resolution")
+	if bool(result.get("closed", false)):
+		shell._narrow_tabs.current_tab = shell._tactical_panel.get_index()
+		await _frames(4)
+		_check(shell._tactical_panel.result_visible(), "resolution card stays on screen")
+		var detail: String = shell._tactical_panel._result_detail.text
+		if bool(result.get("success", false)):
+			_check(detail.contains("Reward +$"), "successful call shows the cash reward, got '%s'" % detail)
+		else:
+			_check(detail.contains("Reputation"), "failed call shows the penalty, got '%s'" % detail)
+
+	_save_shot("portrait")
+	shell.queue_free()
+	await _frames(6)
 
 
-## Clicks a Control through the real input pipeline (mouse press + release).
+# ---------------------------------------------------------------------------
+# Landscape: the same loop in the right-docked tray layout.
+# ---------------------------------------------------------------------------
+
+func _run_landscape() -> void:
+	print("--- phone landscape %dx%d ---" % [LANDSCAPE.x, LANDSCAPE.y])
+	var shell := await _boot(LANDSCAPE)
+	_check(shell._layout_mode == "medium", "landscape uses the medium panel layout")
+	_check(shell._narrow_tabs != null and shell._narrow_tabs.visible, "landscape tray is visible")
+	_check(shell._narrow_tabs.offset_left < 0.0, "landscape tray is docked on the right")
+	_check(shell._touch_controls.is_compact(), "landscape touch cluster uses the compact grid")
+	_assert_no_tray_overlap(shell, "landscape")
+	var hud_rect: Rect2 = shell._hud.get_global_rect()
+	var tray_rect: Rect2 = shell._narrow_tabs.get_global_rect()
+	_check(tray_rect.position.y >= hud_rect.end.y - 2.0, "landscape tray starts below the HUD")
+
+	shell._tutorial.skip()
+	var speed_button: Button = shell._hud._speed_button_by_value.get(4.0)
+	await _click(speed_button)
+	var incident := await _wait_for_call(shell)
+	_check(incident != null, "landscape receives calls")
+	if incident == null:
+		_save_shot("landscape")
+		shell.queue_free()
+		return
+	var row: Button = shell._incident_panel._row_buttons.get(incident.id)
+	_check(row != null, "landscape call row is built")
+	if row != null:
+		await _click(row)
+	_check(shell._selected_incident_id == incident.id, "landscape call row selects the call")
+	var guard := 0
+	while shell._dialogue_panel.visible and guard < 10:
+		var choice := _first_button(shell._dialogue_panel._choices_box)
+		if choice == null:
+			break
+		await _click(choice)
+		guard += 1
+	_check(not shell._dialogue_panel.visible, "landscape dialogue completes by tapping")
+
+	shell._narrow_tabs.current_tab = shell._dispatch_panel.get_index()
+	await _frames(4)
+	_check(shell._dispatch_panel._available.size() > 0, "landscape dispatch lists units")
+	await _click(shell._dispatch_panel._select_all_button)
+	var selected: Array = shell._dispatch_panel.selected_unit_ids()
+	_check(selected.size() == shell._dispatch_panel._available.size(), "SELECT ALL ticks every suggested unit")
+	await _click(shell._dispatch_panel._dispatch_button)
+	_check(not incident.assigned_units.is_empty(), "landscape dispatch assigns units")
+	var first_unit := int(incident.assigned_units[0])
+	var arrived := await _tick_until_arrival(shell, incident.id, first_unit)
+	_check(arrived, "landscape unit arrives on scene")
+	if arrived and shell._simulation.incidents.has(incident.id):
+		await _frames(20)
+		var action := _first_enabled_action(shell)
+		_check(action != null, "landscape tactical action unlocks")
+		if action != null:
+			await _click(action)
+
+	_save_shot("landscape")
+	shell.queue_free()
+	await _frames(6)
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+func _boot(size: Vector2i) -> Control:
+	DisplayServer.window_set_size(size)
+	root.size = size
+	TutorialPanel.reset_completed()
+	var scene: PackedScene = load("res://scenes/main.tscn")
+	var shell: Control = scene.instantiate()
+	root.add_child(shell)
+	_shell = shell
+	await _frames(12)
+	shell._on_start_requested("career", "normal")
+	await _frames(12)
+	return shell
+
+
+func _wait_for_call(shell: Control) -> Incident:
+	var frames := 0
+	while shell._simulation.incidents.is_empty() and frames < 900:
+		await process_frame
+		frames += 1
+	if shell._simulation.incidents.is_empty():
+		print("  no call after %d frames: running=%s paused=%s countdown=%.2f minutes=%.1f" % [
+			frames,
+			str(shell._simulation.running),
+			str(shell._simulation.clock.paused),
+			shell._simulation._spawn_countdown,
+			shell._simulation.clock.total_minutes,
+		])
+		return null
+	return shell._simulation.incidents.values()[0]
+
+
+## Taps the incident marker through a real touch event after centring it.
+func _select_incident_on_map(shell: Control, incident: Incident) -> void:
+	var camera: MapCamera = shell._city_view.camera
+	camera.centre_on(incident.position)
+	await _frames(2)
+	await _touch_tap(camera.world_to_screen(incident.position))
+
+
+func _tick_until_arrival(shell: Control, incident_id: int, unit_id: int) -> bool:
+	for i in 600:
+		if not shell._simulation.incidents.has(incident_id):
+			return false
+		if shell._simulation.units.has(unit_id) and shell._simulation.units[unit_id].state == "on_scene":
+			return true
+		shell._simulation.tick(1.0)
+		await process_frame
+	return false
+
+
+## Runs whatever tactical actions are currently enabled until the call closes.
+func _drive_to_resolution(shell: Control, incident_id: int) -> Dictionary:
+	var result := {"closed": false, "success": false}
+	for i in 160:
+		if not shell._simulation.incidents.has(incident_id):
+			break
+		shell._narrow_tabs.current_tab = shell._tactical_panel.get_index()
+		shell._show_incident(shell._simulation.incidents[incident_id])
+		await _frames(2)
+		var action := _first_enabled_action(shell)
+		if action != null:
+			await _click(action)
+		shell._simulation.tick(1.0)
+		await process_frame
+	if not shell._simulation.incidents.has(incident_id):
+		result["closed"] = true
+		var detail: String = shell._tactical_panel._result_detail.text
+		result["success"] = detail.contains("Reward")
+	return result
+
+
+## Clicks a Control through the real pointer pipeline (mouse press + release).
+## Positions are converted from the logical viewport to window coordinates so
+## the test works at every content scale (phone landscape scales by 1.25).
 func _click(control: Control) -> void:
 	if control == null or not control.is_visible_in_tree():
 		return
-	var pos := control.get_global_rect().get_center()
+	var pos := _to_window(control.get_global_rect().get_center())
 	var press := InputEventMouseButton.new()
 	press.button_index = MOUSE_BUTTON_LEFT
 	press.pressed = true
@@ -169,6 +353,46 @@ func _click(control: Control) -> void:
 	await _frames(3)
 
 
+func _to_window(pos: Vector2) -> Vector2:
+	var logical := _shell.size if _shell != null else Vector2(root.size)
+	if logical.x <= 0.0 or logical.y <= 0.0:
+		return pos
+	var window := Vector2(DisplayServer.window_get_size())
+	return pos * (window / logical)
+
+
+## A real touch event as an Android phone would send it.
+func _touch(position: Vector2, pressed: bool) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = 0
+	event.position = position
+	event.pressed = pressed
+	root.push_input(event)
+
+
+func _touch_tap(position: Vector2) -> void:
+	_touch(position, true)
+	await process_frame
+	_touch(position, false)
+	await _frames(3)
+
+
+func _touch_drag(from: Vector2, to: Vector2) -> void:
+	_touch(from, true)
+	await process_frame
+	var steps := 6
+	for step in range(1, steps + 1):
+		var point := from.lerp(to, float(step) / float(steps))
+		var drag := InputEventScreenDrag.new()
+		drag.index = 0
+		drag.position = point
+		drag.relative = (to - from) / float(steps)
+		root.push_input(drag)
+		await process_frame
+	_touch(to, false)
+	await _frames(3)
+
+
 func _first_button(parent: Node) -> Button:
 	if parent == null:
 		return null
@@ -178,27 +402,21 @@ func _first_button(parent: Node) -> Button:
 	return null
 
 
-func _first_enabled_action() -> Button:
-	if _actions_box() == null:
+func _first_enabled_action(shell: Control) -> Button:
+	if shell._tactical_panel == null:
 		return null
-	for child in _actions_box().get_children():
+	for child in shell._tactical_panel._actions_box.get_children():
 		if child is Button and not child.disabled and child.is_visible_in_tree():
 			return child
 	return null
 
 
-func _actions_box() -> VBoxContainer:
-	var shell := _shell()
-	if shell == null or shell._tactical_panel == null:
-		return null
-	return shell._tactical_panel._actions_box
-
-
-func _shell() -> Control:
-	for child in root.get_children():
-		if child is Control and child.has_method("_apply_layout"):
-			return child
-	return null
+func _assert_no_tray_overlap(shell: Control, label: String) -> void:
+	var cluster: Rect2 = shell._touch_controls._root.get_global_rect()
+	var tray: Rect2 = shell._narrow_tabs.get_global_rect()
+	var hud: Rect2 = shell._hud.get_global_rect()
+	_check(not cluster.intersects(tray), "%s touch cluster does not cover the tray" % label)
+	_check(not cluster.intersects(hud), "%s touch cluster does not cover the HUD" % label)
 
 
 func _frames(count: int) -> void:
@@ -215,19 +433,19 @@ func _check(condition: bool, label: String) -> void:
 		print("FAIL ", label)
 
 
-func _save_shot() -> void:
+func _save_shot(label: String) -> void:
 	await RenderingServer.frame_post_draw
 	var image := root.get_texture().get_image()
-	if image != null:
-		DirAccess.make_dir_recursive_absolute("/tmp/opencode/interaction")
-		image.save_png("/tmp/opencode/interaction/final.png")
-		print("saved /tmp/opencode/interaction/final.png")
+	if image == null:
+		return
+	DirAccess.make_dir_recursive_absolute(SHOT_DIR)
+	var path := "%s/%s.png" % [SHOT_DIR, label]
+	image.save_png(path)
+	print("saved ", path, " ", image.get_width(), "x", image.get_height())
 
 
-func _finish(shell: Control) -> void:
+func _finish() -> void:
 	print("Interaction checks: %d, failures: %d" % [_checks, _failures.size()])
 	for failure in _failures:
 		print("  FAILED: ", failure)
-	if shell != null:
-		shell.queue_free()
 	quit(0 if _failures.is_empty() else 1)

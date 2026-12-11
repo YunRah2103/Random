@@ -150,6 +150,24 @@ func test_assign_ignores_inconsistent_road_node() -> String:
 	return ""
 
 
+func test_assign_skips_units_taken_since_suggestion() -> String:
+	var network := _make_network()
+	var units := _make_units()
+	var engine := DispatchEngine.new(network, units)
+	var incident := FakeIncident.new(9, Vector2(0, 0), FakeDefinition.new(["police"], 2))
+	var busy: Unit = units[1]
+	busy.state = Unit.STATE_EN_ROUTE
+	var selection: Array[int] = [1, 2]
+	if not engine.assign(selection, incident):
+		return "a mixed selection should still assign the available unit"
+	if busy.state != Unit.STATE_EN_ROUTE or busy.path.size() > 0:
+		return "the busy unit must not be re-tasked"
+	var free: Unit = units[2]
+	if free.state != Unit.STATE_EN_ROUTE:
+		return "the available unit should be en route"
+	return ""
+
+
 func test_assign_rejects_invalid_selection() -> String:
 	var network := _make_network()
 	var units := _make_units()
