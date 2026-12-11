@@ -49,6 +49,9 @@ var _autostart := false
 var _pending_start: Dictionary = {}
 var _unlocked_regions: Dictionary = {}
 var _audio: AudioManager = null
+var _audio_levels: Array[float] = [1.0, 0.5, 0.0]
+var _audio_level_index := 0
+var _audio_button: Button = null
 var _siren_active := false
 var _alarmed: Dictionary = {}
 ## Simulation signals fire many times per second; panels are rebuilt at most
@@ -193,6 +196,7 @@ func _build_ui() -> void:
 	_unit_panel.name = "Units"
 	_unit_panel.unit_selected.connect(_on_unit_selected)
 	_unit_panel.patrol_requested.connect(_on_patrol_requested)
+	_unit_panel.recall_requested.connect(_on_recall_requested)
 
 	_dispatch_panel = DispatchPanel.new()
 	_dispatch_panel.name = "Dispatch"
@@ -203,6 +207,7 @@ func _build_ui() -> void:
 	_tactical_panel.name = "Tactical"
 	_tactical_panel.action_requested.connect(_on_action_requested)
 	_tactical_panel.next_call_requested.connect(_on_next_call_requested)
+	_tactical_panel.next_shift_requested.connect(_on_next_shift_requested)
 
 	_dialogue_panel = DialoguePanel.new()
 	_dialogue_panel.visible = false
@@ -348,11 +353,22 @@ func _refresh_shift_goal() -> void:
 	if goals.is_empty():
 		_hud.set_shift_goal("Sandbox - free play", 0.0)
 		return
-	var goal: Dictionary = goals[0]
-	var goal_id := str(goal.get("id", ""))
-	var target := maxf(1.0, _simulation.career.goal_target(goal_id))
-	var progress := _simulation.career.goal_progress(goal_id)
-	_hud.set_shift_goal("%s: %d/%d" % [str(goal.get("text", "Shift goal")), int(progress), int(target)], clampf(progress / target, 0.0, 1.0))
+	# One compact line: the first unfinished goal plus the overall completion.
+	var total_ratio := 0.0
+	var label := ""
+	for goal in goals:
+		if not (goal is Dictionary):
+			continue
+		var goal_id := str(goal.get("id", ""))
+		var target := maxf(1.0, _simulation.career.goal_target(goal_id))
+		var progress := _simulation.career.goal_progress(goal_id)
+		var ratio := clampf(progress / target, 0.0, 1.0)
+		total_ratio += ratio
+		if label.is_empty() and ratio < 1.0:
+			label = "%s: %d/%d" % [str(goal.get("text", "Shift goal")), int(progress), int(target)]
+	if label.is_empty():
+		label = "All shift goals complete"
+	_hud.set_shift_goal(label, total_ratio / float(maxi(1, goals.size())))
 
 
 func _connect_simulation() -> void:
@@ -363,6 +379,7 @@ func _connect_simulation() -> void:
 	_simulation.money_changed.connect(_on_money_changed)
 	_simulation.reputation_changed.connect(_hud.set_reputation)
 	_simulation.notification.connect(_on_notification)
+	_simulation.shift_completed.connect(_on_shift_completed)
 
 
 ## Every simulation message (arrival, tactical result, resolution) becomes a
@@ -379,7 +396,7 @@ func _refresh_clock() -> void:
 
 func _on_incident_created(incident: Incident) -> void:
 	if _audio != null:
-		_audio.play("dispatch_beep")
+		_audio.play("call_alert")
 	if _toasts != null:
 		_toasts.push("Incoming call: %s" % incident.definition.title, "call", 5.0)
 	_refresh_hint()
@@ -407,9 +424,12 @@ func _on_incident_closed(incident: Incident, report: Dictionary) -> void:
 	_alarmed.erase(incident.id)
 	_scene_counts.erase(incident.id)
 	var was_selected := _selected_incident_id == incident.id
+	var success := bool(report.get("success", false))
+	if _audio != null:
+		_audio.play("call_resolved" if success else "call_failed")
 	if _toasts != null:
-		if bool(report.get("success", false)):
-			var reward := 400.0 + float(report.get("score", 0)) * 5.0
+		if success:
+			var reward := float(report.get("reward", 0.0))
 			_toasts.push("Resolved: %s  +$%d" % [incident.definition.title, roundi(reward)], "success", 5.0)
 		else:
 			_toasts.push("Call failed: %s" % incident.definition.title, "danger", 5.0)
@@ -441,6 +461,47 @@ func _on_next_call_requested() -> void:
 		_on_incident_selected(next_incident.id)
 	else:
 		_refresh_hint()
+
+
+## Every shift goal is done: pause on a payoff card instead of silently
+## continuing with a full progress bar.
+func _on_shift_completed(summary: Dictionary) -> void:
+	if _simulation.clock != null:
+		_simulation.clock.paused = true
+	if _hud != null and _simulation.clock != null:
+		_hud.set_speed_state(_simulation.clock.speed, true)
+	if _touch_controls != null:
+		_touch_controls.set_paused(true)
+	if _audio != null:
+		_audio.play("call_resolved")
+	if _toasts != null:
+		_toasts.push("Shift goals complete - the city is safe for now", "success", 6.0)
+	if _tactical_panel != null:
+		_tactical_panel.show_shift_summary(summary)
+		_focus_tray_tab(_tactical_panel)
+	_refresh_shift_goal()
+	_refresh_hint()
+
+
+func _on_next_shift_requested() -> void:
+	if _modes == null or _simulation.clock == null:
+		return
+	var day := _simulation.clock.day() + 1
+	_modes.advance_shift(day)
+	_simulation.begin_shift(_modes.shift_descriptor())
+	_simulation.clock.paused = false
+	_hud.set_speed_state(_simulation.clock.speed, false)
+	if _touch_controls != null:
+		_touch_controls.set_paused(false)
+	if _tactical_panel != null:
+		_tactical_panel.set_incident({})
+		_tactical_panel.set_actions([])
+	if _audio != null:
+		_audio.play("dispatch_beep")
+	if _toasts != null:
+		_toasts.push("Day %d shift started" % day, "success", 4.0)
+	_refresh_shift_goal()
+	_refresh_hint()
 
 
 func _on_dispatch_selection_changed(unit_ids: Array[int]) -> void:
@@ -504,13 +565,18 @@ func _show_incident(incident: Incident) -> void:
 		_dispatch_panel.set_status("No units assigned yet.")
 	else:
 		_dispatch_panel.set_status("Assigned: " + ", ".join(assigned_parts))
+	var on_scene := _simulation.services_on_scene(incident)
 	_tactical_panel.set_incident({
 		"id": incident.id,
 		"title": incident.definition.title,
+		"severity": incident.severity,
 		"casualties": incident.casualties,
 		"water": int(incident.water_supply),
+		"danger": incident.danger,
+		"progress": incident.progress_ratio(),
+		"stage": incident.stage,
+		"on_scene": on_scene,
 	})
-	var on_scene := _simulation.services_on_scene(incident)
 	var scene_total := 0
 	for count in on_scene.values():
 		scene_total += int(count)
@@ -521,7 +587,7 @@ func _show_incident(incident: Incident) -> void:
 		if _toasts != null:
 			_toasts.push("Unit on scene - tactical actions ready", "success", 4.0)
 		if _audio != null:
-			_audio.play("radio_squelch")
+			_audio.play("unit_arrived")
 		_focus_tray_tab(_tactical_panel)
 	if scene_total > 0:
 		_tactical_panel.set_status("Units on scene: %d - actions below are live." % scene_total)
@@ -783,6 +849,8 @@ func _on_dispatch_requested(unit_ids: Array[int]) -> void:
 		return
 	var dispatched := _simulation.dispatch_units(_selected_incident_id, unit_ids)
 	if dispatched:
+		if _audio != null:
+			_audio.play("dispatch_beep")
 		if _toasts != null:
 			_toasts.push("Units dispatched", "info", 3.0)
 		_dispatch_panel.clear_selection()
@@ -809,23 +877,40 @@ func _on_patrol_requested(unit_id: int) -> void:
 	_refresh_units()
 
 
+func _on_recall_requested(unit_id: int) -> void:
+	var result := _simulation.recall_unit(unit_id)
+	if _toasts != null and not str(result.get("message", "")).is_empty():
+		_toasts.push(str(result["message"]), "info" if bool(result.get("ok", false)) else "warning", 3.5)
+	_refresh_units()
+	if _selected_incident_id >= 0 and _simulation.incidents.has(_selected_incident_id):
+		_show_incident(_simulation.incidents[_selected_incident_id])
+	_refresh_hint()
+
+
 func _on_action_requested(action_id: String) -> void:
 	if _selected_incident_id < 0:
 		return
 	var result := _simulation.perform_tactical_action(_selected_incident_id, action_id)
 	_refresh_units()
-	if not result.is_empty():
-		var message := str(result.get("message", ""))
-		if not message.is_empty() and _toasts != null:
-			_toasts.push(message, "info" if bool(result.get("ok", false)) else "warning", 4.0)
-		if bool(result.get("ok", false)) and _tutorial != null:
-			_tutorial.notify_action("tactical_action")
 	if _simulation.incidents.has(_selected_incident_id):
 		_show_incident(_simulation.incidents[_selected_incident_id])
 	else:
 		# The call closed (and its result card is already on screen) - do not
 		# wipe that card by clearing the tactical panel here.
 		_selected_incident_id = -1
+	if not result.is_empty():
+		var ok := bool(result.get("ok", false))
+		# Written after the incident refresh so the consequence line is not
+		# immediately replaced by the generic on-scene guidance.
+		if _tactical_panel != null:
+			_tactical_panel.show_action_result(result)
+		if _audio != null:
+			_audio.play("action_success" if ok else "action_fail")
+		var message := str(result.get("message", ""))
+		if not message.is_empty() and _toasts != null:
+			_toasts.push(message, "info" if ok else "warning", 4.0)
+		if ok and _tutorial != null:
+			_tutorial.notify_action("tactical_action")
 
 
 func _update_unit_layer(delta: float) -> void:
@@ -929,12 +1014,12 @@ func _on_dialogue_choice(index: int) -> void:
 	if _selected_incident_id < 0:
 		return
 	var node := _simulation.answer_call(_selected_incident_id, index)
-	# Dialogue choices can set flags that unlock tactical options; fold them
-	# into the incident so the simulation can see them.
+	# The simulation folds the flags into the incident and applies their
+	# danger/progress effect; surface the feedback here.
+	if not node.get("effect", {}).is_empty() and _audio != null:
+		_audio.play("action_success")
 	if _simulation.incidents.has(_selected_incident_id):
-		var incident: Incident = _simulation.incidents[_selected_incident_id]
-		if incident.dialogue != null:
-			incident.flags.merge(incident.dialogue.flags(), true)
+		_show_incident(_simulation.incidents[_selected_incident_id])
 	if node.is_empty() or _is_dialogue_finished(_selected_incident_id):
 		_dialogue_panel.close_panel()
 		_dialogue_panel.visible = false
@@ -1180,7 +1265,9 @@ func _update_touch_actions() -> void:
 ## One-line "what to do now" guidance for the HUD.
 func _refresh_hint() -> void:
 	var hint := ""
-	if not _simulation.running:
+	if _simulation.shift_complete:
+		hint = "Shift complete - open Tactical to start the next shift"
+	elif not _simulation.running:
 		hint = "Tap a speed (1x) to start the shift"
 	elif _simulation.clock != null and _simulation.clock.paused:
 		hint = "Paused - tap II to continue"
@@ -1331,7 +1418,31 @@ func _more_panel() -> VBoxContainer:
 		UiTheme.style_primary_button(button)
 		button.pressed.connect(entry[2])
 		_more_tab.add_child(button)
+	_audio_button = Button.new()
+	_audio_button.custom_minimum_size = Vector2(0, 56)
+	_audio_button.add_theme_font_size_override("font_size", 18)
+	_audio_button.pressed.connect(_cycle_audio_level)
+	UiTheme.style_primary_button(_audio_button)
+	_update_audio_button()
+	_more_tab.add_child(_audio_button)
 	return _more_tab
+
+
+## Cycles the master volume between 100%, 50% and mute on the phone More tab.
+func _cycle_audio_level() -> void:
+	_audio_level_index = (_audio_level_index + 1) % _audio_levels.size()
+	if _audio != null:
+		var level := _audio_levels[_audio_level_index]
+		for category in ["ui", "sfx", "ambience"]:
+			_audio.set_volume(str(category), level)
+	_update_audio_button()
+
+
+func _update_audio_button() -> void:
+	if _audio_button == null:
+		return
+	_audio_button.text = "SOUND  %d%%" % roundi(_audio_levels[_audio_level_index] * 100.0)
+	_audio_button.tooltip_text = "Cycle the master volume (100 / 50 / mute)"
 
 
 

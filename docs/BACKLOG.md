@@ -89,6 +89,25 @@ Living backlog. `[x]` done, `[~]` in progress, `[ ]` pending. The lead updates i
 - [ ] Per-label collision packing beyond the current spacing heuristic
 
 
+## Overnight quality overhaul - gameplay (this run)
+
+- [x] Call dialogue flags now change incident danger/progress (capped, once per flag) with a visible summary
+- [x] Tactical danger/control meters, stage, on-scene services and a persistent consequence line
+- [x] Multi-service `Coordinate services` action and a coordination cash bonus on resolution
+- [x] Reward breakdown (`base/speed/safety/coordination/score`) and reputation delta carried in the report
+- [x] `RECALL` manual order for en-route/on-scene units
+- [x] Open-call queue cap for pacing instead of unbounded call pile-up
+- [x] Shift goals progress on resolved calls, earnings and saved casualties; shift summary card with `NEXT SHIFT`
+- [x] Six new procedural audio cues and a 100/50/mute master volume control
+- [x] Tactical/dispatch lists no longer rebuild under a finger; tactical list no longer auto-scrolls away from the live action
+- [x] Result card scrolls so `NEXT` stays reachable in a short landscape tray
+- [x] 381 unit tests and 73 real-input interaction checks green; Web/Windows/Android debug exports verified locally
+- [ ] Physical Android device playtest - still unavailable in this environment
+- [ ] GPU/phone FPS measurement - render benchmark here is llvmpipe software only
+- [ ] Dedicated campaign/shift-end screen - current summary is a Tactical card
+- [ ] Per-goal HUD detail beyond the first unfinished goal and overall ratio
+
+
 ## Milestone 4 - Performance and hardening
 
 - [ ] Worker-thread pathfinding with a safe main-thread queue

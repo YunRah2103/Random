@@ -10,6 +10,8 @@ signal unit_updated(unit)
 signal money_changed(value: float)
 signal reputation_changed(value: float)
 signal notification(text: String, kind: String)
+## Emitted once when every shift goal is complete; the summary drives the UI.
+signal shift_completed(summary: Dictionary)
 
 const CITY_PATH := "res://data/city/berlin-mitte.json"
 const INCIDENT_CATALOG_PATH := "res://data/incidents/incidents.json"
@@ -41,6 +43,16 @@ var path_queue: PathQueue
 var patrol_assignments: Dictionary = {}
 var auto_dispatch_enabled := true
 const AUTO_DISPATCH_RADIUS := 350.0
+## Keeps the call queue busy but survivable: no new call while this many are open.
+const MAX_ACTIVE_INCIDENTS := 9
+## Reward components, kept here so the UI never re-implements the formula.
+const REWARD_BASE := 250.0
+const REWARD_PER_SEVERITY := 100.0
+const REWARD_SPEED_PER_MINUTE := 2.0
+const REWARD_SPEED_WINDOW := 90.0
+const REWARD_SAFETY_PER_CASUALTY_SLOT := 60.0
+const REWARD_COORDINATION := 150.0
+const REWARD_SCORE_FACTOR := 3.0
 ## Per-service hiring pools (Recruitment), keyed by service.
 var recruitment_pools: Dictionary = {}
 
@@ -55,6 +67,12 @@ var spawn_multiplier := 1.0
 
 var _spawn_countdown := 8.0
 var _hospital_recovery: Array[Dictionary] = []
+
+## Shift scorekeeping, shown in the end-of-shift summary.
+var calls_resolved := 0
+var calls_failed := 0
+var shift_earnings := 0.0
+var shift_complete := false
 
 
 func setup(city_data: CityMapData, difficulty_id: String = "normal", seed_value: int = 12345, game_modes: GameModes = null) -> bool:
@@ -91,6 +109,10 @@ func setup(city_data: CityMapData, difficulty_id: String = "normal", seed_value:
 	economy.set_unit_upkeep(25.0, units.size())
 	economy.income_per_hour = 120.0
 	_spawn_countdown = 2.0
+	calls_resolved = 0
+	calls_failed = 0
+	shift_earnings = 0.0
+	shift_complete = false
 	return network.is_built()
 
 
@@ -118,8 +140,12 @@ func tick(real_seconds: float) -> void:
 	_tick_incidents(minutes)
 	_spawn_countdown -= minutes
 	if _spawn_countdown <= 0.0:
-		_spawn_incident()
-		_spawn_countdown = generator.next_spawn_minutes(clock.hour(), difficulty.spawn_multiplier * spawn_multiplier)
+		if incidents.size() < MAX_ACTIVE_INCIDENTS:
+			_spawn_incident()
+			_spawn_countdown = generator.next_spawn_minutes(clock.hour(), difficulty.spawn_multiplier * spawn_multiplier)
+		else:
+			# Queue is full: check back soon instead of piling up unanswered calls.
+			_spawn_countdown = 1.0
 	money_changed.emit(economy.money)
 
 
@@ -148,6 +174,24 @@ func dispatch_units(incident_id: int, unit_ids: Array[int]) -> bool:
 	return true
 
 
+## Manual order: pulls a responding or on-scene unit off a call and sends it home.
+func recall_unit(unit_id: int) -> Dictionary:
+	var unit: Unit = units.get(unit_id)
+	if unit == null:
+		return {"ok": false, "message": "Unknown unit"}
+	if unit.state != "en_route" and unit.state != "on_scene":
+		return {"ok": false, "message": "%s cannot be recalled now" % unit.unit_name}
+	var incident: Incident = incidents.get(unit.target_incident_id)
+	if incident != null:
+		incident.assigned_units.erase(unit_id)
+		if incident.assigned_units.is_empty() and incident.stage == Incident.STAGE_DISPATCHED:
+			incident.stage = Incident.STAGE_REPORTED
+		incident_updated.emit(incident)
+	_send_unit_home(unit_id)
+	unit_updated.emit(unit)
+	return {"ok": true, "message": "%s recalled to station" % unit.unit_name}
+
+
 func answer_call(incident_id: int, choice_index: int) -> Dictionary:
 	if not incidents.has(incident_id):
 		return {}
@@ -155,6 +199,15 @@ func answer_call(incident_id: int, choice_index: int) -> Dictionary:
 	if incident.dialogue == null:
 		return {}
 	var node: Dictionary = incident.dialogue.choose(choice_index)
+	# Fold the call flags into the incident and let the good/bad choices have a
+	# real effect on danger and scene progress instead of only unlocking actions.
+	incident.flags.merge(incident.dialogue.flags(), true)
+	var effect := incident.apply_call_flags(incident.dialogue.flags())
+	var summary := Incident.describe_call_effect(effect)
+	if not summary.is_empty():
+		notification.emit("%s: %s" % [incident.definition.title, summary], "action")
+		node = node.duplicate(true)
+		node["effect"] = effect
 	incident_updated.emit(incident)
 	return node
 
@@ -358,6 +411,44 @@ func active_units() -> int:
 	return count
 
 
+## Starts a fresh shift on the same world: replaces the goals and resets the
+## scorekeeping. Units, calls and money carry over so the city stays alive.
+func begin_shift(shift: Dictionary) -> void:
+	if career == null:
+		return
+	career.goals.clear()
+	career.set_goals(shift.get("goals", []))
+	calls_resolved = 0
+	calls_failed = 0
+	shift_earnings = 0.0
+	shift_complete = false
+	_spawn_countdown = minf(_spawn_countdown, 2.0)
+
+
+func shift_summary() -> Dictionary:
+	var goal_rows: Array[Dictionary] = []
+	if career != null:
+		for goal in career.goals:
+			goal_rows.append({
+				"id": str(goal.get("id", "")),
+				"text": str(goal.get("text", "")),
+				"progress": float(goal.get("progress", 0.0)),
+				"target": float(goal.get("target", 1.0)),
+				"complete": float(goal.get("progress", 0.0)) >= float(goal.get("target", 1.0)),
+			})
+	return {
+		"day": clock.day() if clock != null else 1,
+		"resolved": calls_resolved,
+		"failed": calls_failed,
+		"earnings": shift_earnings,
+		"money": economy.money if economy != null else 0.0,
+		"reputation": economy.reputation if economy != null else 0.0,
+		"xp": career.xp if career != null else 0,
+		"rank": career.rank_title() if career != null else "",
+		"goals": goal_rows,
+	}
+
+
 func snapshot() -> Dictionary:
 	var unit_data: Array = []
 	for unit in units.values():
@@ -369,6 +460,10 @@ func snapshot() -> Dictionary:
 		"reputation": economy.reputation,
 		"career": career.to_dict(),
 		"units": unit_data,
+		"calls_resolved": calls_resolved,
+		"calls_failed": calls_failed,
+		"shift_earnings": shift_earnings,
+		"shift_complete": shift_complete,
 	}
 
 
@@ -387,6 +482,11 @@ func restore(data: Dictionary) -> bool:
 		economy.reputation = clampf(float(data["reputation"]), 0.0, 100.0)
 	if career != null and data.has("career"):
 		career.from_dict(data["career"])
+	# Additive fields: older saves simply keep the defaults.
+	calls_resolved = maxi(0, int(data.get("calls_resolved", calls_resolved)))
+	calls_failed = maxi(0, int(data.get("calls_failed", calls_failed)))
+	shift_earnings = maxf(0.0, float(data.get("shift_earnings", shift_earnings)))
+	shift_complete = bool(data.get("shift_complete", shift_complete))
 	return true
 
 
@@ -456,6 +556,11 @@ func _tick_incidents(minutes: float) -> void:
 	for incident_id in incidents.keys():
 		var incident: Incident = incidents[incident_id]
 		var on_scene := _units_on_scene(incident)
+		for unit_id in incident.assigned_units:
+			if units.has(unit_id):
+				var scene_unit: Unit = units[unit_id]
+				if scene_unit.state == "on_scene" and scene_unit.target_incident_id == incident.id:
+					incident.responded_services[scene_unit.service] = true
 		var events := incident.tick(minutes, on_scene)
 		for event in events:
 			notification.emit("%s - %s" % [incident.definition.title, event], "info")
@@ -476,21 +581,67 @@ func _units_on_scene(incident: Incident) -> int:
 
 func _close_incident(incident: Incident) -> void:
 	var report := incident.final_report()
+	var service_count := incident.responded_services.size()
+	report["services"] = service_count
 	if bool(report.get("success", false)):
-		var reward := 400.0 + float(report.get("score", 0)) * 5.0
+		var parts := _reward_parts(incident, report)
+		var reward := 0.0
+		for key in parts.keys():
+			reward += float(parts[key])
+		var reputation_gain := maxf(
+			0.5,
+			2.0 + (1.0 if service_count >= 2 else 0.0) - 0.5 * float(report.get("casualties", 0))
+		)
+		report["reward"] = reward
+		report["reward_parts"] = parts
+		report["reputation_delta"] = reputation_gain
+		calls_resolved += 1
+		shift_earnings += reward
 		economy.credit(reward, "Resolved: %s" % incident.definition.title)
-		economy.reputation = minf(100.0, economy.reputation + 2.0)
+		economy.reputation = minf(100.0, economy.reputation + reputation_gain)
 		career.add_progress("resolve_incidents", 1)
+		career.add_progress("earn_money", reward)
+		if int(report.get("casualties", 0)) == 0:
+			career.add_progress("save_casualties", 1)
 	else:
+		calls_failed += 1
 		var penalty := minf(economy.money, 300.0)
 		if penalty > 0.0:
 			economy.debit(penalty, "Failed: %s" % incident.definition.title)
+		report["reward"] = -penalty
+		report["reputation_delta"] = -5.0
 		economy.reputation = maxf(0.0, economy.reputation - 5.0)
 	incidents.erase(incident.id)
 	for unit_id in incident.assigned_units:
 		_send_unit_home(unit_id)
 	incident_closed.emit(incident, report)
+	money_changed.emit(economy.money)
 	reputation_changed.emit(economy.reputation)
+	_check_shift_complete()
+
+
+## Emits the end-of-shift summary exactly once when every goal is complete.
+func _check_shift_complete() -> void:
+	if shift_complete or career == null or career.goals.is_empty():
+		return
+	if career.all_complete():
+		shift_complete = true
+		shift_completed.emit(shift_summary())
+
+
+## Cash breakdown for a successful call. Coordination only pays when units from
+## more than one service actually worked the scene.
+func _reward_parts(incident: Incident, report: Dictionary) -> Dictionary:
+	var response := float(report.get("response_minutes", 0.0))
+	var casualties := float(report.get("casualties", 0))
+	var service_count := incident.responded_services.size()
+	return {
+		"base": REWARD_BASE + REWARD_PER_SEVERITY * float(incident.severity),
+		"speed": clampf(REWARD_SPEED_WINDOW - response, 0.0, REWARD_SPEED_WINDOW) * REWARD_SPEED_PER_MINUTE,
+		"safety": maxf(0.0, 3.0 - casualties) * REWARD_SAFETY_PER_CASUALTY_SLOT,
+		"coordination": REWARD_COORDINATION * float(maxi(0, service_count - 1)),
+		"score": float(report.get("score", 0)) * REWARD_SCORE_FACTOR,
+	}
 
 
 func _spawn_incident() -> void:
@@ -588,6 +739,8 @@ func _transport_casualty(incident: Incident) -> bool:
 		return false
 	hospitals[hospital_index]["patients"] = int(hospitals[hospital_index]["patients"]) + 1
 	incident.casualties = maxi(0, incident.casualties - 1)
+	if career != null:
+		career.add_progress("save_casualties", 1)
 	var unit: Unit = units[ambulance_id]
 	unit.state = "transporting"
 	unit.target_incident_id = -1

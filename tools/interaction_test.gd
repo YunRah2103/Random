@@ -72,7 +72,7 @@ func _run_portrait() -> void:
 	var incident := await _wait_for_call(shell)
 	_check(incident != null, "first call arrives without manual spawning")
 	if incident == null:
-		_save_shot("portrait")
+		await _save_shot("portrait")
 		shell.queue_free()
 		return
 	_check(shell._narrow_tabs.current_tab == shell._incident_panel.get_index(), "incoming call focuses the Calls tab")
@@ -114,7 +114,7 @@ func _run_portrait() -> void:
 	var boxes: Dictionary = shell._dispatch_panel._checkboxes
 	_check(not boxes.is_empty(), "dispatch lists available units")
 	if boxes.is_empty():
-		_save_shot("portrait")
+		await _save_shot("portrait")
 		shell.queue_free()
 		return
 	var unit_id := int(boxes.keys()[0])
@@ -137,11 +137,13 @@ func _run_portrait() -> void:
 	var arrived := await _tick_until_arrival(shell, incident.id, unit_id)
 	_check(arrived, "dispatched unit arrives on scene")
 	if not arrived or not shell._simulation.incidents.has(incident.id):
-		_save_shot("portrait")
+		await _save_shot("portrait")
 		shell.queue_free()
 		return
 	await _frames(30)
 	_check(shell._narrow_tabs.current_tab == shell._tactical_panel.get_index(), "arrival hands off to Tactical")
+	_check(shell._tactical_panel._danger_bar != null, "tactical shows a danger meter")
+	_check(shell._tactical_panel._services_label.text.contains("ON SCENE"), "tactical shows the on-scene services")
 
 	var action := _first_enabled_action(shell)
 	_check(action != null, "a tactical action unlocks once a unit is on scene")
@@ -149,6 +151,13 @@ func _run_portrait() -> void:
 		var toasts_before: int = shell._toasts.entry_count()
 		await _click(action)
 		_check(shell._toasts.entry_count() >= toasts_before, "tactical action reports its outcome through the toast feed")
+		var consequence: String = shell._tactical_panel._feedback_label.text
+		# A strong action may close the call outright; the result card is then
+		# the visible consequence instead of the feedback line.
+		_check(
+			consequence.contains("danger") or consequence.contains("control") or shell._tactical_panel.result_visible(),
+			"tactical action shows its consequence, got '%s'" % consequence
+		)
 		var advanced := str(tutorial.current_step().get("action", "")) != "tactical_action"
 		var attempts := 1
 		while not advanced and attempts < 3:
@@ -164,6 +173,7 @@ func _run_portrait() -> void:
 	tutorial.skip()
 	await _frames(4)
 	_check(not tutorial.is_active(), "tutorial can be skipped")
+	await _save_shot("tactical")
 
 	# --- Touch pan must not be mistaken for a tap. ---
 	var camera: MapCamera = shell._city_view.camera
@@ -185,10 +195,11 @@ func _run_portrait() -> void:
 		var detail: String = shell._tactical_panel._result_detail.text
 		if bool(result.get("success", false)):
 			_check(detail.contains("Reward +$"), "successful call shows the cash reward, got '%s'" % detail)
+			_check(detail.contains("rep "), "successful call shows the reputation change, got '%s'" % detail)
 		else:
 			_check(detail.contains("Reputation"), "failed call shows the penalty, got '%s'" % detail)
 
-	_save_shot("portrait")
+	await _save_shot("portrait")
 	shell.queue_free()
 	await _frames(6)
 
@@ -215,7 +226,7 @@ func _run_landscape() -> void:
 	var incident := await _wait_for_call(shell)
 	_check(incident != null, "landscape receives calls")
 	if incident == null:
-		_save_shot("landscape")
+		await _save_shot("landscape")
 		shell.queue_free()
 		return
 	var row: Button = shell._incident_panel._row_buttons.get(incident.id)
@@ -250,7 +261,35 @@ func _run_landscape() -> void:
 		if action != null:
 			await _click(action)
 
-	_save_shot("landscape")
+	await _save_shot("landscape")
+
+	# Optional volume control lives on the More tab; cycle it with real taps.
+	shell._narrow_tabs.current_tab = shell._more_panel().get_index()
+	await _frames(4)
+	if shell._audio_button != null:
+		await _click(shell._audio_button)
+		_check(is_equal_approx(shell._audio.volume("sfx"), 0.5), "audio control cycles to 50%")
+		await _click(shell._audio_button)
+		_check(is_equal_approx(shell._audio.volume("sfx"), 0.0), "audio control can mute")
+		await _click(shell._audio_button)
+		_check(is_equal_approx(shell._audio.volume("sfx"), 1.0), "audio control restores full volume")
+	else:
+		_check(false, "audio control is reachable on the More tab")
+
+	# End-of-shift payoff: summary card pauses the clock and NEXT SHIFT resumes.
+	shell._on_shift_completed({
+		"day": 1, "resolved": 5, "failed": 1, "earnings": 8000.0,
+		"reputation": 90.0, "xp": 400, "rank": "Dispatcher", "goals": [],
+	})
+	await _frames(4)
+	_check(shell._simulation.clock.paused, "shift completion pauses the clock")
+	_check(shell._tactical_panel._next_button.text == "NEXT SHIFT", "shift summary offers the next shift")
+	shell._narrow_tabs.current_tab = shell._tactical_panel.get_index()
+	await _frames(4)
+	_check(shell._tactical_panel._next_button.is_visible_in_tree(), "shift summary action is reachable")
+	await _click(shell._tactical_panel._next_button)
+	_check(not shell._simulation.shift_complete, "next shift resets the completion state")
+	_check(not shell._simulation.clock.paused, "next shift resumes the clock")
 	shell.queue_free()
 	await _frames(6)
 

@@ -125,10 +125,8 @@ func set_incident(row: Dictionary) -> void:
 
 
 func set_available(rows: Array[Dictionary]) -> void:
-	_available.clear()
 	var present := {}
 	for row in rows:
-		_available.append(row.duplicate())
 		present[int(row.get("id", 0))] = true
 	# Keep the player's ticks across the frequent simulation-driven rebuilds,
 	# but drop units that are no longer available.
@@ -136,8 +134,35 @@ func set_available(rows: Array[Dictionary]) -> void:
 		if not present.has(id):
 			_checked.erase(id)
 	if _units_box == null:
+		_store_available(rows)
 		return
+	# Rebuilding the checkbox list under a finger loses the tap between press
+	# and release. The suggested set rarely changes, so update only then.
+	if _same_available(rows):
+		return
+	_store_available(rows)
 	_rebuild_units()
+
+
+func _store_available(rows: Array[Dictionary]) -> void:
+	_available.clear()
+	for row in rows:
+		_available.append(row.duplicate())
+
+
+func _same_available(rows: Array[Dictionary]) -> bool:
+	if rows.size() != _available.size():
+		return false
+	for index in rows.size():
+		var incoming := rows[index]
+		var current := _available[index]
+		if int(incoming.get("id", 0)) != int(current.get("id", 0)):
+			return false
+		if str(incoming.get("name", "")) != str(current.get("name", "")):
+			return false
+		if str(incoming.get("service", "")) != str(current.get("service", "")):
+			return false
+	return true
 
 
 ## Ticks the checkbox for one unit (used when the unit is picked on the map or

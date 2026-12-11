@@ -86,7 +86,53 @@ const TACTICAL_ACTIONS := {
 		"danger": -4.0, "progress": 6.0, "max_uses": 5, "transport": true, "needs": ["triaged"],
 		"description": "Move one casualty to an emergency department.",
 	},
+	"coordinate_scene": {
+		"label": "Coordinate services", "service": "command", "requires": 0,
+		"requires_services": 2, "cooldown": 8.0,
+		"danger": -7.0, "progress": 9.0, "max_uses": 2,
+		"description": "Brief every service on scene and align the response.",
+	},
 }
+
+## Call dialogue flags that change the live incident. Exact entries cover the
+## highest-impact choices; keyword families keep new catalog content useful.
+const CALL_FLAG_EFFECTS := {
+	"cpr_started": {"danger": -5.0, "progress": 4.0, "label": "CPR started"},
+	"aed_requested": {"danger": -3.0, "progress": 3.0, "label": "AED requested"},
+	"aed_in_use": {"danger": -4.0, "progress": 4.0, "label": "AED in use"},
+	"naloxone_administered": {"danger": -5.0, "progress": 4.0, "label": "Naloxone given"},
+	"epipen_used": {"danger": -4.0, "progress": 3.0, "label": "EpiPen used"},
+	"evacuation_started": {"danger": -3.0, "progress": 3.0, "label": "Evacuation started"},
+	"risk_flagged": {"danger": 3.0, "progress": 0.0, "label": "Risk not resolved"},
+	"stalling": {"danger": 2.0, "progress": 0.0, "label": "Caller stalling"},
+	"hostage_risk": {"danger": 3.0, "progress": 0.0, "label": "Hostage risk"},
+}
+
+const CALL_FLAG_FAMILIES: Array[Dictionary] = [
+	{
+		"keys": ["cpr", "coach", "thrust", "inhaler", "sugar", "pinch", "pressure", "talking", "head_support"],
+		"danger": -2.0, "progress": 2.0, "label": "Caller coached",
+	},
+	{
+		"keys": ["evacuat", "neighbour", "bystander", "warned", "cleared", "moved", "shelter", "higher_ground", "assembly"],
+		"danger": -2.0, "progress": 1.0, "label": "People moved to safety",
+	},
+	{
+		"keys": ["dispatched", "requested", "units", "backup", "ambulance", "fire"],
+		"danger": 0.0, "progress": 1.0, "label": "Resources alerted",
+	},
+	{
+		"keys": ["known", "relayed", "confirmed", "description", "details", "address", "location", "number", "plate"],
+		"danger": 0.0, "progress": 1.0, "label": "Information relayed",
+	},
+]
+
+## Per-choice caps so a long dialogue cannot trivialise a call.
+const MAX_CALL_DANGER_REDUCTION := 8.0
+const MAX_CALL_DANGER_INCREASE := 4.0
+const MAX_CALL_PROGRESS := 6.0
+## Coaching over the phone can only carry part of the scene work.
+const MAX_CALL_PROGRESS_RATIO := 0.6
 
 ## Flavour events emitted the first time danger crosses 25 / 50 / 75.
 const MILESTONE_EVENTS := {
@@ -120,9 +166,12 @@ var action_cooldowns: Dictionary = {}
 var action_counts: Dictionary = {}
 var tactical_log: Array[String] = []
 var water_supply: float = MAX_WATER
+## Services that actually reached the scene, used for the coordination reward.
+var responded_services: Dictionary = {}
 
 var _first_unit_minute: float = -1.0
 var _emitted_milestones: Dictionary = {}
+var _applied_call_flags: Dictionary = {}
 
 
 func _init(p_definition: IncidentDefinition = null, p_id: int = 0, p_severity: int = 1) -> void:
@@ -251,14 +300,20 @@ func available_actions(services_on_scene: Dictionary) -> Array[Dictionary]:
 	if is_finished() or definition == null:
 		return rows
 	var kind := definition.kind
+	var distinct_services := 0
+	for service_key in services_on_scene.keys():
+		if int(services_on_scene[service_key]) > 0:
+			distinct_services += 1
 	for action_id in TACTICAL_ACTIONS:
 		var data: Dictionary = TACTICAL_ACTIONS[action_id]
 		var service: String = data["service"]
-		if not (SERVICE_KINDS.get(service, []) as Array).has(kind):
+		if service != "command" and not (SERVICE_KINDS.get(service, []) as Array).has(kind):
 			continue
 		var reason := ""
 		if int(services_on_scene.get(service, 0)) < int(data["requires"]):
 			reason = "Needs %d %s unit(s) on scene" % [int(data["requires"]), service]
+		elif data.has("requires_services") and distinct_services < int(data["requires_services"]):
+			reason = "Needs units from %d services on scene" % int(data["requires_services"])
 		elif int(action_counts.get(action_id, 0)) >= int(data.get("max_uses", 99)):
 			reason = "No longer useful"
 		elif float(action_cooldowns.get(action_id, 0.0)) > 0.0:
@@ -306,6 +361,9 @@ func perform_action(action_id: String, services_on_scene: Dictionary, skill_fact
 
 	var data: Dictionary = TACTICAL_ACTIONS[action_id]
 	var events: Array[String] = []
+	var danger_before := danger
+	var progress_before := progress_ratio()
+	var casualties_before := casualties
 	var factor := clampf(skill_factor, 0.6, 1.4)
 	var danger_delta := float(data.get("danger", 0.0))
 	if danger_delta < 0.0:
@@ -331,4 +389,85 @@ func perform_action(action_id: String, services_on_scene: Dictionary, skill_fact
 		"message": "Action completed: %s" % str(data["label"]),
 		"events": events,
 		"transport": bool(data.get("transport", false)),
+		"danger_delta": danger - danger_before,
+		"progress_delta": progress_ratio() - progress_before,
+		"casualties_delta": casualties - casualties_before,
 	}
+
+
+## Effect one call-dialogue flag has on the live incident ({} when neutral).
+func call_flag_effect(flag: String) -> Dictionary:
+	if CALL_FLAG_EFFECTS.has(flag):
+		return CALL_FLAG_EFFECTS[flag]
+	var lower := flag.to_lower()
+	for family in CALL_FLAG_FAMILIES:
+		for key in family["keys"]:
+			if lower.contains(str(key)):
+				return {
+					"danger": float(family["danger"]),
+					"progress": float(family["progress"]),
+					"label": str(family["label"]),
+				}
+	return {}
+
+
+## Applies the effects of newly set dialogue flags. Each flag only counts once
+## per incident and the totals are capped, so a chatty dialogue stays balanced.
+## Returns {danger, progress, labels} for the UI.
+func apply_call_flags(flag_values: Dictionary) -> Dictionary:
+	var empty_labels: Array[String] = []
+	var result := {"danger": 0.0, "progress": 0.0, "labels": empty_labels}
+	if is_finished():
+		return result
+	var danger_total := 0.0
+	var progress_total := 0.0
+	var labels: Array[String] = []
+	for key in flag_values.keys():
+		var flag := str(key)
+		if _applied_call_flags.has(flag):
+			continue
+		_applied_call_flags[flag] = true
+		var effect := call_flag_effect(flag)
+		if effect.is_empty():
+			continue
+		danger_total += float(effect.get("danger", 0.0))
+		progress_total += float(effect.get("progress", 0.0))
+		var label := str(effect.get("label", flag))
+		if not labels.has(label):
+			labels.append(label)
+	danger_total = clampf(danger_total, -MAX_CALL_DANGER_REDUCTION, MAX_CALL_DANGER_INCREASE)
+	progress_total = clampf(progress_total, 0.0, MAX_CALL_PROGRESS)
+	if is_zero_approx(danger_total) and is_zero_approx(progress_total):
+		return result
+	var danger_before := danger
+	var progress_before := progress_minutes
+	danger = clampf(danger + danger_total, 0.0, MAX_DANGER)
+	var cap := required_progress() * MAX_CALL_PROGRESS_RATIO
+	progress_minutes = minf(progress_minutes + progress_total, maxf(progress_minutes, cap))
+	result["danger"] = danger - danger_before
+	result["progress"] = progress_minutes - progress_before
+	result["labels"] = labels
+	return result
+
+
+## One-line human summary of an apply_call_flags() result ("" when neutral).
+static func describe_call_effect(effect: Dictionary) -> String:
+	var parts: Array[String] = []
+	var labels: Array = effect.get("labels", [])
+	if not labels.is_empty():
+		var texts: Array[String] = []
+		for label in labels:
+			texts.append(str(label))
+		parts.append(", ".join(texts))
+	var danger := float(effect.get("danger", 0.0))
+	if not is_zero_approx(danger):
+		parts.append("danger %+d" % roundi(danger))
+	var progress := float(effect.get("progress", 0.0))
+	if not is_zero_approx(progress):
+		parts.append("control +%d" % roundi(progress))
+	var joined := ""
+	for part in parts:
+		if not joined.is_empty():
+			joined += "  ·  "
+		joined += part
+	return joined

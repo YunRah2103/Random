@@ -78,6 +78,121 @@ func test_economy_moves_with_time() -> String:
 	return ""
 
 
+func test_answer_call_applies_flag_effects() -> String:
+	var sim := _make_sim(11)
+	sim._spawn_incident()
+	if sim.incidents.is_empty():
+		return "no incident spawned"
+	var incident: Incident = sim.incidents.values()[0]
+	incident.dialogue = CallDialogue.new({
+		"start": {
+			"text": "Caller needs help",
+			"choices": [{"text": "Coach CPR", "next": "done", "set": {"cpr_started": true}}],
+		},
+		"done": {"text": "Crew on the way", "choices": []},
+	})
+	incident.dialogue.start()
+	var danger_before := incident.danger
+	var node := sim.answer_call(incident.id, 0)
+	if incident.danger >= danger_before:
+		return "a helpful call choice should lower danger (%f -> %f)" % [danger_before, incident.danger]
+	if not incident.flags.get("cpr_started", false):
+		return "the dialogue flag should be folded into the incident"
+	if not node.has("effect"):
+		return "the answer should carry the effect summary for the UI"
+	return ""
+
+
+func test_recall_unit_releases_the_call() -> String:
+	var sim := _make_sim(12)
+	sim._spawn_incident()
+	if sim.incidents.is_empty():
+		return "no incident spawned"
+	var incident: Incident = sim.incidents.values()[0]
+	var suggested := sim.available_units_for(incident.id)
+	if suggested.is_empty():
+		return "no suggested unit"
+	var ids: Array[int] = [int(suggested[0])]
+	if not sim.dispatch_units(incident.id, ids):
+		return "dispatch failed"
+	if not incident.assigned_units.has(ids[0]):
+		return "the unit was not assigned"
+	var result := sim.recall_unit(ids[0])
+	if not bool(result.get("ok", false)):
+		return "recall failed: " + str(result.get("message", ""))
+	if incident.assigned_units.has(ids[0]):
+		return "a recalled unit should leave the incident"
+	var unit: Unit = sim.units[ids[0]]
+	if unit.state != "returning" and unit.state != "idle":
+		return "a recalled unit should head home, got %s" % unit.state
+	if unit.target_incident_id != -1:
+		return "a recalled unit should drop its target"
+	return ""
+
+
+func test_resolution_pays_for_coordination() -> String:
+	var sim := _make_sim(13)
+	sim._spawn_incident()
+	if sim.incidents.is_empty():
+		return "no incident spawned"
+	var incident: Incident = sim.incidents.values()[0]
+	incident.responded_services = {"police": true, "fire": true}
+	incident.stage = Incident.STAGE_RESOLVED
+	incident.danger = 5.0
+	var captured := {}
+	sim.incident_closed.connect(func(_i: Incident, report: Dictionary) -> void: captured["report"] = report)
+	var money_before := sim.economy.money
+	var reputation_before := sim.economy.reputation
+	sim._close_incident(incident)
+	var report: Dictionary = captured.get("report", {})
+	if report.is_empty():
+		return "incident_closed did not carry a report"
+	if float(report.get("reward", 0.0)) <= 0.0:
+		return "the report should carry the cash reward"
+	var parts: Dictionary = report.get("reward_parts", {})
+	if float(parts.get("coordination", 0.0)) <= 0.0:
+		return "two services on scene should pay a coordination bonus"
+	if sim.economy.money <= money_before:
+		return "the reward should be credited to the budget"
+	if sim.economy.reputation < reputation_before:
+		return "a successful call should not lower reputation"
+	return ""
+
+
+func test_shift_completes_when_goals_done() -> String:
+	var sim := _make_sim(14)
+	sim.career.goals.clear()
+	sim.career.set_goals([
+		{"id": "resolve_incidents", "text": "Resolve", "target": 1.0},
+		{"id": "save_casualties", "text": "Save", "target": 1.0},
+		{"id": "earn_money", "text": "Earn", "target": 100.0},
+	])
+	var captured := {}
+	sim.shift_completed.connect(func(summary: Dictionary) -> void: captured["summary"] = summary)
+	sim._spawn_incident()
+	if sim.incidents.is_empty():
+		return "no incident spawned"
+	var incident: Incident = sim.incidents.values()[0]
+	incident.stage = Incident.STAGE_RESOLVED
+	incident.danger = 5.0
+	sim._close_incident(incident)
+	if not sim.shift_complete:
+		return "completing every goal should finish the shift"
+	var summary: Dictionary = captured.get("summary", {})
+	if summary.is_empty():
+		return "shift_completed should carry a summary"
+	if int(summary.get("resolved", 0)) != 1:
+		return "the summary should count the resolved call"
+	if float(summary.get("earnings", 0.0)) <= 0.0:
+		return "the summary should count the earnings"
+	sim.begin_shift({"goals": [{"id": "resolve_incidents", "text": "Resolve", "target": 2.0}]})
+	if sim.shift_complete:
+		return "begin_shift should reset the completion state"
+	if sim.career.goal_progress("resolve_incidents") != 0.0:
+		return "new shift goals should start at zero"
+	return ""
+
+
 func test_snapshot_round_trip() -> String:
 	var sim := _make_sim()
 	for i in 10:

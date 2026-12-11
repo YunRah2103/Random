@@ -56,6 +56,12 @@ func test_id_validation_and_categories() -> String:
 		"siren_loop": "sfx",
 		"alarm_chime": "ui",
 		"city_ambience": "ambience",
+		"call_alert": "ui",
+		"unit_arrived": "sfx",
+		"action_success": "sfx",
+		"action_fail": "ui",
+		"call_resolved": "ui",
+		"call_failed": "ui",
 	}
 	for key in expected.keys():
 		var id := str(key)

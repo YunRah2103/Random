@@ -334,6 +334,88 @@ func test_dialogue_empty_next_finishes() -> String:
 	return ""
 
 
+func test_call_flags_change_the_incident_once() -> String:
+	var definition := IncidentDefinition.from_dict("call_fx", {
+		"kind": "medical",
+		"title": "Call effects",
+		"base_resolve_minutes": 20,
+		"deterioration_rate": 1.0,
+	})
+	var incident := Incident.new(definition, 1, 2)
+	var danger_before := incident.danger
+	var effect := incident.apply_call_flags({"cpr_started": true, "caller_coached": true})
+	if incident.danger >= danger_before:
+		return "helpful call flags should lower danger (%f -> %f)" % [danger_before, incident.danger]
+	if float(effect["danger"]) >= 0.0:
+		return "the effect summary should report the danger reduction"
+	if incident.progress_minutes <= 0.0:
+		return "helpful call flags should add scene progress"
+	var labels: Array = effect["labels"]
+	if labels.is_empty():
+		return "the effect summary should label what helped"
+	var again := incident.apply_call_flags({"cpr_started": true})
+	if not is_zero_approx(float(again["danger"])) or not is_zero_approx(float(again["progress"])):
+		return "the same flag must not count twice"
+	return ""
+
+
+func test_call_flag_effects_are_capped() -> String:
+	var definition := IncidentDefinition.from_dict("call_cap", {
+		"kind": "medical",
+		"title": "Call cap",
+		"base_resolve_minutes": 40,
+	})
+	var incident := Incident.new(definition, 2, 3)
+	var effect := incident.apply_call_flags({
+		"cpr_started": true, "aed_in_use": true, "naloxone_administered": true, "epipen_used": true,
+	})
+	if float(effect["danger"]) < -Incident.MAX_CALL_DANGER_REDUCTION - 0.001:
+		return "one choice reduced danger beyond the cap: %f" % float(effect["danger"])
+	if incident.progress_ratio() > Incident.MAX_CALL_PROGRESS_RATIO:
+		return "phone coaching should not carry the whole scene (%f)" % incident.progress_ratio()
+	var text := Incident.describe_call_effect(effect)
+	if not text.contains("danger") or not text.contains("control"):
+		return "the effect description should mention danger and control, got '%s'" % text
+	return ""
+
+
+func test_coordination_action_needs_multiple_services() -> String:
+	var definition := IncidentDefinition.from_dict("coord_test", {
+		"kind": "major",
+		"title": "Coordination test",
+		"services": ["police", "fire", "ambulance"],
+		"base_resolve_minutes": 30.0,
+	})
+	var incident := Incident.new(definition, 1, 2)
+	var one_service := {"police": 1, "fire": 0, "ambulance": 0}
+	var row := _action_row(incident.available_actions(one_service), "coordinate_scene")
+	if row.is_empty():
+		return "the coordination action is missing"
+	if bool(row["enabled"]):
+		return "coordination should need units from two services"
+	var two_services := {"police": 1, "fire": 1, "ambulance": 0}
+	if not bool(_action_row(incident.available_actions(two_services), "coordinate_scene")["enabled"]):
+		return "coordination should enable with two services on scene"
+	var danger_before := incident.danger
+	var result := incident.perform_action("coordinate_scene", two_services)
+	if not bool(result["ok"]):
+		return "coordination failed: " + str(result["message"])
+	if incident.danger >= danger_before:
+		return "coordination should lower danger"
+	if float(result["danger_delta"]) >= 0.0:
+		return "the action result should expose a negative danger delta"
+	if float(result["progress_delta"]) <= 0.0:
+		return "the action result should expose the control gain"
+	return ""
+
+
+func _action_row(rows: Array[Dictionary], action_id: String) -> Dictionary:
+	for row in rows:
+		if str(row.get("id", "")) == action_id:
+			return row
+	return {}
+
+
 func _seeded_rng(seed_value: int) -> RandomNumberGenerator:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value

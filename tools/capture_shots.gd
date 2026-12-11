@@ -108,6 +108,13 @@ func _run() -> void:
 				shell._on_incident_selected(incident.id)
 				await _settle(8)
 				await _capture_if("tactical", "tactical_%dx%d" % [size.x, size.y])
+		if _states.has("shift"):
+			shell._on_shift_completed({
+				"day": 1, "resolved": 5, "failed": 1, "earnings": 8400.0,
+				"reputation": 91.0, "xp": 420, "rank": "Dispatcher", "goals": [],
+			})
+			await _settle(10)
+			await _save("shift_%dx%d" % [size.x, size.y])
 		shell.queue_free()
 		await _settle(6)
 	quit(0)

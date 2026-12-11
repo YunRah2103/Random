@@ -11,7 +11,7 @@ extends Node
 ## errors, and in headless runs with the dummy audio driver playback is skipped
 ## while the manager still reports success, so tests never need an audio device.
 
-const POOL_SIZE := 8
+const POOL_SIZE := 10
 const MIN_VOLUME_DB := -80.0
 
 const SOUNDS := {
@@ -20,6 +20,12 @@ const SOUNDS := {
 	"siren_loop": {"path": "res://audio/sfx/siren_loop.wav", "volume": 0.8, "category": "sfx", "loop": true},
 	"alarm_chime": {"path": "res://audio/sfx/alarm_chime.wav", "volume": 0.9, "category": "ui"},
 	"city_ambience": {"path": "res://audio/ambience/city_ambience.wav", "volume": 0.5, "category": "ambience", "loop": true},
+	"call_alert": {"path": "res://audio/sfx/call_alert.wav", "volume": 0.9, "category": "ui"},
+	"unit_arrived": {"path": "res://audio/sfx/unit_arrived.wav", "volume": 0.7, "category": "sfx"},
+	"action_success": {"path": "res://audio/sfx/action_success.wav", "volume": 0.6, "category": "sfx"},
+	"action_fail": {"path": "res://audio/sfx/action_fail.wav", "volume": 0.55, "category": "ui"},
+	"call_resolved": {"path": "res://audio/sfx/call_resolved.wav", "volume": 0.8, "category": "ui"},
+	"call_failed": {"path": "res://audio/sfx/call_failed.wav", "volume": 0.7, "category": "ui"},
 }
 
 var _pool: Array[AudioStreamPlayer] = []

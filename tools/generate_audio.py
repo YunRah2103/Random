@@ -157,6 +157,57 @@ def synth_alarm_chime() -> list[float]:
     return _normalize(out, 0.6)
 
 
+def _tone_sequence(duration: float, notes: list[tuple[float, float, float]], partial: float = 0.2) -> list[float]:
+    """Pluck-like note sequence: (start, length, frequency) with a soft decay."""
+    out = [0.0] * _count(duration)
+    for start, length, frequency in notes:
+        first = _count(start)
+        count = min(_count(length), len(out) - first)
+        for i in range(count):
+            t = i / SAMPLE_RATE
+            attack = min(1.0, t / 0.006)
+            release = min(1.0, (length - t) / 0.04)
+            envelope = min(attack, release) * math.exp(-t * 2.2)
+            value = math.sin(2 * math.pi * frequency * t)
+            value += partial * math.sin(4 * math.pi * frequency * t)
+            out[first + i] += value * envelope
+    _fade(out, 0.002, 0.02)
+    return out
+
+
+def synth_call_alert() -> list[float]:
+    """Urgent two-pulse incoming-call alert (~0.9 s)."""
+    notes = ((0.0, 0.16, 740.0), (0.18, 0.16, 987.77), (0.44, 0.16, 740.0), (0.62, 0.16, 987.77))
+    return _normalize(_tone_sequence(0.9, notes, 0.25), 0.6)
+
+
+def synth_unit_arrived() -> list[float]:
+    """Short rising confirmation when a unit reaches the scene (~0.35 s)."""
+    return _normalize(_tone_sequence(0.35, ((0.0, 0.1, 659.25), (0.12, 0.16, 880.0)), 0.15), 0.45)
+
+
+def synth_action_success() -> list[float]:
+    """Ascending three-note success motif (~0.5 s)."""
+    return _normalize(_tone_sequence(0.5, ((0.0, 0.1, 523.25), (0.1, 0.1, 659.25), (0.2, 0.2, 783.99)), 0.2), 0.45)
+
+
+def synth_action_fail() -> list[float]:
+    """Descending muted buzz for a rejected order (~0.4 s)."""
+    return _normalize(_tone_sequence(0.4, ((0.0, 0.12, 311.13), (0.12, 0.2, 233.08)), 0.3), 0.4)
+
+
+def synth_call_resolved() -> list[float]:
+    """Warm major arpeggio for a resolved call (~1 s)."""
+    notes = ((0.0, 0.2, 523.25), (0.15, 0.2, 659.25), (0.3, 0.2, 783.99), (0.45, 0.5, 1046.5))
+    return _normalize(_tone_sequence(1.0, notes, 0.2), 0.5)
+
+
+def synth_call_failed() -> list[float]:
+    """Low descending phrase for a failed call (~0.9 s)."""
+    notes = ((0.0, 0.25, 392.0), (0.22, 0.25, 311.13), (0.44, 0.4, 207.65))
+    return _normalize(_tone_sequence(0.9, notes, 0.3), 0.45)
+
+
 def synth_city_ambience(rng: random.Random) -> list[float]:
     """Soft city bed: filtered brown noise plus a faint low hum (~4 s, seamless).
 
@@ -205,6 +256,14 @@ def main() -> int:
         ("sfx/siren_loop.wav", synth_siren_loop()),
         ("sfx/alarm_chime.wav", synth_alarm_chime()),
         ("ambience/city_ambience.wav", synth_city_ambience(rng)),
+        # Appended after the rng-driven sounds so regenerating keeps the
+        # original assets byte-identical.
+        ("sfx/call_alert.wav", synth_call_alert()),
+        ("sfx/unit_arrived.wav", synth_unit_arrived()),
+        ("sfx/action_success.wav", synth_action_success()),
+        ("sfx/action_fail.wav", synth_action_fail()),
+        ("sfx/call_resolved.wav", synth_call_resolved()),
+        ("sfx/call_failed.wav", synth_call_failed()),
     ]
     for relative, samples in sounds:
         path = args.out / relative

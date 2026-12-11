@@ -4,6 +4,8 @@ extends UiPanel
 
 signal unit_selected(id: int)
 signal patrol_requested(id: int)
+## Manual order: pull the selected unit off its call and send it home.
+signal recall_requested(id: int)
 
 const FILTERS: Array[Dictionary] = [
 	{"id": "all", "label": "All"},
@@ -22,6 +24,7 @@ var _filter_buttons: Dictionary = {}
 var _row_group: ButtonGroup
 var _row_buttons: Dictionary = {}
 var _patrol_button: Button
+var _recall_button: Button
 
 
 func _build_ui() -> void:
@@ -77,6 +80,16 @@ func _build_ui() -> void:
 	_patrol_button.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_XS)
 	_patrol_button.pressed.connect(_on_patrol_pressed)
 	actions.add_child(_patrol_button)
+
+	_recall_button = Button.new()
+	_recall_button.text = "RECALL"
+	_recall_button.tooltip_text = "Pull the selected unit off its call and send it back to the station"
+	_recall_button.disabled = true
+	_recall_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_recall_button.custom_minimum_size = Vector2(MIN_TOUCH_SIZE, MIN_TOUCH_SIZE)
+	_recall_button.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_XS)
+	_recall_button.pressed.connect(_on_recall_pressed)
+	actions.add_child(_recall_button)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -227,9 +240,14 @@ func _refresh_patrol_button() -> void:
 	if row.is_empty():
 		_patrol_button.disabled = true
 		_patrol_button.text = "PATROL"
+		if _recall_button != null:
+			_recall_button.disabled = true
 		return
 	_patrol_button.disabled = false
 	_patrol_button.text = "CANCEL PATROL" if str(row.get("state", "")) == "patrolling" else "PATROL"
+	if _recall_button != null:
+		var state := str(row.get("state", ""))
+		_recall_button.disabled = state != "en_route" and state != "on_scene"
 
 
 func _row_for(id: int) -> Dictionary:
@@ -242,6 +260,11 @@ func _row_for(id: int) -> Dictionary:
 func _on_patrol_pressed() -> void:
 	if _selected_id >= 0:
 		patrol_requested.emit(_selected_id)
+
+
+func _on_recall_pressed() -> void:
+	if _selected_id >= 0:
+		recall_requested.emit(_selected_id)
 
 
 func _on_filter_toggled(pressed: bool, filter_id: String) -> void:
