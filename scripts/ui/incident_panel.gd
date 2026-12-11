@@ -10,6 +10,9 @@ var _list: VBoxContainer
 var _count_label: Label
 var _row_group: ButtonGroup
 var _row_buttons: Dictionary = {}
+## Per-row label references so a refresh can update text in place. Rebuilding
+## the buttons under a finger loses the tap between press and release.
+var _row_refs: Dictionary = {}
 
 
 func _build_ui() -> void:
@@ -50,7 +53,53 @@ func set_incidents(rows: Array[Dictionary]) -> void:
 	_incidents.clear()
 	for row in rows:
 		_incidents.append(row.duplicate())
-	_rebuild()
+	# The simulation refreshes this list several times per second. Recreating
+	# the row buttons under the player's finger loses the tap between press
+	# and release, so only rebuild when the row set or its order changed;
+	# otherwise update the existing labels in place.
+	var sorted := sort_incidents(_incidents)
+	if _matches_rows(sorted):
+		_update_rows(sorted)
+	else:
+		_rebuild()
+
+
+func _matches_rows(sorted: Array[Dictionary]) -> bool:
+	if sorted.size() != _row_buttons.size():
+		return false
+	var index := 0
+	for id in _row_buttons:
+		if int(sorted[index].get("id", 0)) != int(id):
+			return false
+		index += 1
+	return true
+
+
+func _update_rows(sorted: Array[Dictionary]) -> void:
+	for row in sorted:
+		var id := int(row.get("id", 0))
+		var refs: Dictionary = _row_refs.get(id, {})
+		if refs.is_empty():
+			continue
+		var severity: Variant = row.get("severity", 1)
+		var stage := str(row.get("stage", "reported"))
+		(refs["stripe"] as ColorRect).color = UiTheme.severity_color(severity)
+		(refs["title"] as Label).text = str(row.get("title", "Incident #%d" % id))
+		(refs["district"] as Label).text = str(row.get("district", "Unknown district"))
+		var stage_label: Label = refs["stage"]
+		stage_label.text = _pretty_stage(stage)
+		stage_label.add_theme_color_override("font_color", _stage_color(stage))
+		(refs["elapsed"] as Label).text = format_elapsed(row.get("elapsed", 0))
+		var services := UiTheme.service_list(row.get("services", []))
+		var services_sig := ",".join(services)
+		if str(refs.get("services_sig", "")) != services_sig:
+			refs["services_sig"] = services_sig
+			var services_box: HBoxContainer = refs["services"]
+			_clear_children(services_box)
+			for service in services:
+				services_box.add_child(_service_tag(service))
+	_count_label.text = "%d" % sorted.size()
+	_apply_selection()
 
 
 ## Highlights an incident without emitting `incident_selected`.
@@ -64,6 +113,7 @@ func _rebuild() -> void:
 		return
 	_clear_children(_list)
 	_row_buttons.clear()
+	_row_refs.clear()
 	_row_group = ButtonGroup.new()
 	_row_group.allow_unpress = false
 
@@ -132,7 +182,8 @@ func _make_row(row: Dictionary) -> Button:
 	district.clip_text = true
 	district.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	meta.add_child(district)
-	meta.add_child(_label(_pretty_stage(stage), _meta_size(), _stage_color(stage)))
+	var stage_label := _label(_pretty_stage(stage), _meta_size(), _stage_color(stage))
+	meta.add_child(stage_label)
 
 	var right := VBoxContainer.new()
 	right.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -147,10 +198,21 @@ func _make_row(row: Dictionary) -> Button:
 	services.alignment = BoxContainer.ALIGNMENT_END
 	services.add_theme_constant_override("separation", UiTheme.SPACE_XS)
 	services.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for service in UiTheme.service_list(row.get("services", [])):
+	var service_list := UiTheme.service_list(row.get("services", []))
+	for service in service_list:
 		services.add_child(_service_tag(service))
 	right.add_child(services)
 
+	_row_refs[id] = {
+		"button": button,
+		"stripe": stripe,
+		"title": title,
+		"district": district,
+		"stage": stage_label,
+		"elapsed": elapsed,
+		"services": services,
+		"services_sig": ",".join(service_list),
+	}
 	return button
 
 
