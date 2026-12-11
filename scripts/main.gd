@@ -52,6 +52,8 @@ var _audio: AudioManager = null
 var _audio_levels: Array[float] = [1.0, 0.5, 0.0]
 var _audio_level_index := 0
 var _audio_button: Button = null
+var _hud_audio_button: Button = null
+var _hud_guide_button: Button = null
 var _siren_active := false
 var _alarmed: Dictionary = {}
 ## Simulation signals fire many times per second; panels are rebuilt at most
@@ -161,7 +163,8 @@ func _build_ui() -> void:
 	_wide_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_wide_layer)
 
-	_left_column = Control.new()
+	_left_column = VBoxContainer.new()
+	_left_column.add_theme_constant_override("separation", 8)
 	_left_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_wide_layer.add_child(_left_column)
 
@@ -244,8 +247,17 @@ func _build_ui() -> void:
 	_career_button = _hud.add_action_button("CAREER", "Career progression, station expansion and vehicle purchases")
 	_career_button.pressed.connect(_toggle_career)
 
+	_hud_guide_button = _hud.add_action_button("GUIDE", "Replay the interactive tutorial")
+	_hud_guide_button.pressed.connect(_on_guide_pressed)
+
+	_hud_audio_button = _hud.add_action_button("SOUND", "Cycle the master volume (100 / 50 / mute)")
+	_hud_audio_button.pressed.connect(_cycle_audio_level)
+	_update_audio_button()
+
 	_tutorial = TutorialPanel.new()
 	add_child(_tutorial)
+	_tutorial.step_changed.connect(_on_tutorial_step_changed)
+	_tutorial.finished.connect(_on_tutorial_finished)
 
 
 func _load_city() -> void:
@@ -343,7 +355,59 @@ func _start_shift(mode: String, difficulty: String) -> void:
 		_menu.queue_free()
 		_menu = null
 	if _tutorial != null and not TutorialPanel.load_completed():
-		_tutorial.start()
+		_start_tutorial(false)
+
+
+## Opens the tutorial, optionally clearing the completed flag so an
+## experienced player can replay it from GUIDE / the More tab.
+func _start_tutorial(force: bool) -> void:
+	if _tutorial == null:
+		return
+	if force:
+		TutorialPanel.reset_completed()
+	_tutorial.start()
+	_update_tutorial_context()
+
+
+func _on_guide_pressed() -> void:
+	_start_tutorial(true)
+	_refresh_hint()
+
+
+func _on_tutorial_step_changed(_index: int, step: Dictionary) -> void:
+	var focus := TutorialPanel.focus_for_action(str(step.get("action", "")))
+	match focus:
+		"calls":
+			_focus_tray_tab(_incident_panel)
+		"dispatch":
+			_focus_tray_tab(_dispatch_panel)
+		"tactical":
+			_focus_tray_tab(_tactical_panel)
+		"units":
+			_focus_tray_tab(_unit_panel)
+	_update_tutorial_context()
+	_refresh_hint()
+
+
+func _update_tutorial_context() -> void:
+	if _tutorial == null or not _tutorial.is_active():
+		return
+	var context := ""
+	if _city != null:
+		context = _city.display_name
+	if _selected_incident_id >= 0 and _simulation.incidents.has(_selected_incident_id) and _simulation.city != null:
+		var district := _simulation.city.district_at(_simulation.incidents[_selected_incident_id].position)
+		if not district.is_empty():
+			context = district
+	_tutorial.set_context(context)
+	if _simulation.economy != null:
+		_tutorial.set_money(roundi(_simulation.economy.money))
+
+
+func _on_tutorial_finished() -> void:
+	if _toasts != null:
+		_toasts.push("Tutorial complete - good luck on shift", "success", 4.0)
+	_refresh_hint()
 
 
 func _refresh_shift_goal() -> void:
@@ -643,6 +707,8 @@ func _on_money_changed(value: float) -> void:
 	_hud.set_money(roundi(value))
 	if _management_panel != null and _management_panel.visible:
 		_management_panel.set_money(roundi(value))
+	if _tutorial != null and _tutorial.is_active():
+		_tutorial.set_money(roundi(value))
 
 
 func _toggle_management() -> void:
@@ -1051,6 +1117,8 @@ func _on_speed_changed(speed: float) -> void:
 	# action in the hint always works.
 	if not _simulation.running and _simulation.clock != null and not _simulation.clock.paused:
 		_simulation.start()
+	if _tutorial != null and _simulation.running and _simulation.clock != null and not _simulation.clock.paused:
+		_tutorial.notify_action("start_shift")
 	if _touch_controls != null:
 		_touch_controls.set_paused(_simulation.clock != null and _simulation.clock.paused)
 	_refresh_hint()
@@ -1059,6 +1127,8 @@ func _on_speed_changed(speed: float) -> void:
 func _on_pause_toggled() -> void:
 	if _simulation.clock:
 		_simulation.clock.toggle_pause()
+	if _tutorial != null and _simulation.clock != null and not _simulation.clock.paused:
+		_tutorial.notify_action("start_shift")
 	if _touch_controls != null:
 		_touch_controls.set_paused(_simulation.clock != null and _simulation.clock.paused)
 	_refresh_hint()
@@ -1125,6 +1195,10 @@ func _apply_layout() -> void:
 		_hq_button.visible = not stacked
 		_save_button.visible = not stacked
 		_career_button.visible = not stacked
+		if _hud_guide_button != null:
+			_hud_guide_button.visible = not stacked
+		if _hud_audio_button != null:
+			_hud_audio_button.visible = not stacked
 		if stacked:
 			_place_in_tabs(mode, dock)
 		else:
@@ -1344,11 +1418,15 @@ func _place_in_columns(wide: bool) -> void:
 	_right_column.offset_top = 64
 	_right_column.offset_bottom = -8
 	_place(_incident_panel, _left_column)
+	_place(_dispatch_panel, _left_column)
 	_place(_unit_panel, _right_column)
-	_place(_dispatch_panel, _right_column)
 	_place(_tactical_panel, _right_column)
-	_unit_panel.custom_minimum_size = Vector2(0, 180)
-	_tactical_panel.custom_minimum_size = Vector2(0, 180)
+	for panel in [_incident_panel, _dispatch_panel, _unit_panel, _tactical_panel]:
+		panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_incident_panel.custom_minimum_size = Vector2(0, 200)
+	_dispatch_panel.custom_minimum_size = Vector2(0, 200)
+	_unit_panel.custom_minimum_size = Vector2(0, 200)
+	_tactical_panel.custom_minimum_size = Vector2(0, 200)
 
 
 func _place_in_tabs(mode: String, dock: Dictionary) -> void:
@@ -1397,14 +1475,31 @@ func _style_mobile_tabs() -> void:
 	_narrow_tabs.add_theme_stylebox_override("tab_hovered", UiTheme.padded(UiTheme.box(UiTheme.PANEL_HOVER), 12, 14))
 
 
-## Fifth tray tab with the secondary screens so nothing is unreachable on a phone.
-func _more_panel() -> VBoxContainer:
+## Fifth tray tab with the secondary screens so nothing is unreachable on a
+## phone. Scrollable so the list never clips on a short landscape tray.
+func _more_panel() -> Control:
 	if _more_tab != null:
-		return _more_tab
+		return _more_tab.get_parent()
+	var scroll := ScrollContainer.new()
+	scroll.name = "More"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	_more_tab = VBoxContainer.new()
-	_more_tab.name = "More"
+	_more_tab.name = "MoreList"
+	_more_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_more_tab.add_theme_constant_override("separation", 10)
+	scroll.add_child(_more_tab)
+	# Volume is the most frequently used control here, so it stays above the
+	# fold even when the landscape tray is short.
+	_audio_button = Button.new()
+	_audio_button.custom_minimum_size = Vector2(0, 56)
+	_audio_button.add_theme_font_size_override("font_size", 18)
+	_audio_button.pressed.connect(_cycle_audio_level)
+	UiTheme.style_primary_button(_audio_button)
+	_update_audio_button()
+	_more_tab.add_child(_audio_button)
 	var entries := [
+		["TUTORIAL", "Replay the guided call, dispatch and tactics tour", _on_guide_pressed],
 		["HEADQUARTERS", "Recruit, equip and train staff", _toggle_management],
 		["SAVES", "Save or load a campaign", _toggle_save_menu],
 		["CAREER", "Rank, stations and new vehicles", _toggle_career],
@@ -1418,14 +1513,7 @@ func _more_panel() -> VBoxContainer:
 		UiTheme.style_primary_button(button)
 		button.pressed.connect(entry[2])
 		_more_tab.add_child(button)
-	_audio_button = Button.new()
-	_audio_button.custom_minimum_size = Vector2(0, 56)
-	_audio_button.add_theme_font_size_override("font_size", 18)
-	_audio_button.pressed.connect(_cycle_audio_level)
-	UiTheme.style_primary_button(_audio_button)
-	_update_audio_button()
-	_more_tab.add_child(_audio_button)
-	return _more_tab
+	return scroll
 
 
 ## Cycles the master volume between 100%, 50% and mute on the phone More tab.
@@ -1439,10 +1527,13 @@ func _cycle_audio_level() -> void:
 
 
 func _update_audio_button() -> void:
-	if _audio_button == null:
-		return
-	_audio_button.text = "SOUND  %d%%" % roundi(_audio_levels[_audio_level_index] * 100.0)
-	_audio_button.tooltip_text = "Cycle the master volume (100 / 50 / mute)"
+	var text := "SOUND  %d%%" % roundi(_audio_levels[_audio_level_index] * 100.0)
+	if _audio_button != null:
+		_audio_button.text = text
+		_audio_button.tooltip_text = "Cycle the master volume (100 / 50 / mute)"
+	if _hud_audio_button != null:
+		_hud_audio_button.text = "SOUND %d%%" % roundi(_audio_levels[_audio_level_index] * 100.0)
+		_hud_audio_button.tooltip_text = "Master volume: press to cycle (100 / 50 / mute)"
 
 
 

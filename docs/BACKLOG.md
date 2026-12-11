@@ -108,6 +108,21 @@ Living backlog. `[x]` done, `[~]` in progress, `[ ]` pending. The lead updates i
 - [ ] Per-goal HUD detail beyond the first unfinished goal and overall ratio
 
 
+## Overnight quality overhaul - integration (this run)
+
+- [x] Desktop side columns rebuilt as real layout containers: Calls + Dispatch on the left, Units + Tactical on the right; the dispatch unit list now has usable height instead of a clipped strip
+- [x] One action set on every platform: Headquarters, Saves, Career, Tutorial and Sound are reachable on desktop (HUD) and phone (More tab)
+- [x] Tray tab policy now matches the shipped shell (`More`, not a phantom `HQ` tab)
+- [x] More tab is scrollable, so the volume control and secondary screens never clip on a short landscape tray
+- [x] Tutorial now guides the real UI: a start-shift gate, automatic Calls/Dispatch/Tactical tab focus per action, budget/district context, and replay from GUIDE or the More tab
+- [x] Tutorial card no longer blocks map taps (only its buttons take input)
+- [x] Interaction suite gained a full 1280x720 desktop pass plus tab-width and HUD-fit assertions (103 checks)
+- [x] 382 unit tests green; Web, Windows and Android debug exports verified locally
+- [ ] Dedicated campaign/shift-end screen - the summary is still a Tactical card
+- [ ] Sandbox settings UI beyond the start menu
+- [ ] Physical Android device playtest - none available in this environment
+
+
 ## Milestone 4 - Performance and hardening
 
 - [ ] Worker-thread pathfinding with a safe main-thread queue

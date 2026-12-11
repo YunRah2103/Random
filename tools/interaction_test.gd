@@ -18,6 +18,7 @@ extends SceneTree
 
 const PORTRAIT := Vector2i(480, 900)
 const LANDSCAPE := Vector2i(900, 480)
+const DESKTOP := Vector2i(1280, 720)
 const SHOT_DIR := "/tmp/opencode/interaction"
 
 var _checks := 0
@@ -32,6 +33,7 @@ func _initialize() -> void:
 func _run() -> void:
 	await _run_portrait()
 	await _run_landscape()
+	await _run_desktop()
 	_finish()
 
 
@@ -47,6 +49,7 @@ func _run_portrait() -> void:
 	_check(shell._narrow_tabs.offset_top < 0.0, "portrait tray is docked at the bottom")
 	_check(shell._touch_controls.is_compact(), "portrait touch cluster uses the compact grid")
 	_assert_no_tray_overlap(shell, "portrait")
+	_assert_tabs_fit(shell, "portrait")
 
 	# Every core control on the phone must be a comfortable touch target.
 	var touch_button_size: Vector2 = shell._touch_controls.button_size()
@@ -60,7 +63,7 @@ func _run_portrait() -> void:
 	_check(str(tutorial.current_step().get("action", "")).is_empty(), "tutorial opens on an informational step")
 	await _click(tutorial._next_button)
 	await _click(tutorial._next_button)
-	_check(str(tutorial.current_step().get("action", "")) == "select_call", "tutorial reaches the select-call action")
+	_check(str(tutorial.current_step().get("action", "")) == "start_shift", "tutorial asks the player to start the shift")
 	_check(tutorial._next_button.disabled, "action steps cannot be skipped with NEXT")
 
 	var speed_button: Button = shell._hud._speed_button_by_value.get(4.0)
@@ -68,6 +71,7 @@ func _run_portrait() -> void:
 	await _click(speed_button)
 	_check(shell._simulation.running, "shift runs after pressing a speed")
 	_check(is_equal_approx(shell._simulation.clock.speed, 4.0), "4x speed sets the clock")
+	_check(str(tutorial.current_step().get("action", "")) == "select_call", "tutorial advances to the call after starting")
 
 	var incident := await _wait_for_call(shell)
 	_check(incident != null, "first call arrives without manual spawning")
@@ -76,6 +80,7 @@ func _run_portrait() -> void:
 		shell.queue_free()
 		return
 	_check(shell._narrow_tabs.current_tab == shell._incident_panel.get_index(), "incoming call focuses the Calls tab")
+	_check(tutorial.current_focus() == "calls", "tutorial points the player at the Calls tab")
 	var calls_title: String = shell._narrow_tabs.get_tab_title(shell._narrow_tabs.get_tab_idx_from_control(shell._incident_panel))
 	_check(calls_title.begins_with("Calls ("), "Calls tab shows the pending call count, got '%s'" % calls_title)
 	await _frames(2)
@@ -216,6 +221,7 @@ func _run_landscape() -> void:
 	_check(shell._narrow_tabs.offset_left < 0.0, "landscape tray is docked on the right")
 	_check(shell._touch_controls.is_compact(), "landscape touch cluster uses the compact grid")
 	_assert_no_tray_overlap(shell, "landscape")
+	_assert_tabs_fit(shell, "landscape")
 	var hud_rect: Rect2 = shell._hud.get_global_rect()
 	var tray_rect: Rect2 = shell._narrow_tabs.get_global_rect()
 	_check(tray_rect.position.y >= hud_rect.end.y - 2.0, "landscape tray starts below the HUD")
@@ -276,6 +282,15 @@ func _run_landscape() -> void:
 	else:
 		_check(false, "audio control is reachable on the More tab")
 
+	# Tutorial replay lives with the secondary screens on the More tab.
+	var replay := _button_with_text(shell._more_tab, "TUTORIAL")
+	_check(replay != null, "tutorial replay is reachable from the More tab")
+	if replay != null:
+		await _click(replay)
+		_check(shell._tutorial.is_active(), "tutorial replay restarts the guided tour")
+		shell._tutorial.skip()
+		await _frames(4)
+
 	# End-of-shift payoff: summary card pauses the clock and NEXT SHIFT resumes.
 	shell._on_shift_completed({
 		"day": 1, "resolved": 5, "failed": 1, "earnings": 8000.0,
@@ -290,6 +305,91 @@ func _run_landscape() -> void:
 	await _click(shell._tactical_panel._next_button)
 	_check(not shell._simulation.shift_complete, "next shift resets the completion state")
 	_check(not shell._simulation.clock.paused, "next shift resumes the clock")
+	shell.queue_free()
+	await _frames(6)
+
+
+# ---------------------------------------------------------------------------
+# Desktop: side columns instead of the tray, full HUD, mouse input.
+# ---------------------------------------------------------------------------
+
+func _run_desktop() -> void:
+	print("--- desktop %dx%d ---" % [DESKTOP.x, DESKTOP.y])
+	var shell := await _boot(DESKTOP)
+	_check(shell._layout_mode == "wide", "desktop uses the wide panel layout")
+	_check(shell._wide_layer.visible, "desktop shows the side columns")
+	_check(shell._narrow_tabs == null or not shell._narrow_tabs.visible, "desktop hides the phone tray")
+	_check(shell._hq_button.is_visible_in_tree(), "desktop HUD exposes Headquarters")
+	_check(shell._hud_guide_button.is_visible_in_tree(), "desktop HUD exposes the tutorial replay")
+	_check(shell._hud_audio_button.is_visible_in_tree(), "desktop HUD exposes the volume control")
+	_check(not shell._touch_controls.visible, "desktop hides the floating touch cluster")
+	var hud_rect: Rect2 = shell._hud.get_global_rect()
+	var left_rect: Rect2 = shell._left_column.get_global_rect()
+	_check(left_rect.position.y >= hud_rect.end.y - 2.0, "desktop side columns start below the HUD")
+	_check(shell._hud._status_row.get_combined_minimum_size().x <= shell._hud.size.x + 1.0, "desktop HUD contents fit the bar")
+	_check(shell._dispatch_panel.size.y >= 250.0, "desktop dispatch panel has room for the unit list")
+
+	var tutorial: TutorialPanel = shell._tutorial
+	_check(tutorial.is_active(), "desktop starts the tutorial on a fresh profile")
+	await _click(tutorial._next_button)
+	await _click(tutorial._next_button)
+	_check(str(tutorial.current_step().get("action", "")) == "start_shift", "desktop tutorial asks to start the shift")
+
+	var speed_button: Button = shell._hud._speed_button_by_value.get(4.0)
+	await _click(speed_button)
+	_check(str(tutorial.current_step().get("action", "")) == "select_call", "desktop tutorial reaches the select-call action")
+	var incident := await _wait_for_call(shell)
+	_check(incident != null, "desktop receives calls")
+	if incident == null:
+		await _save_shot("desktop")
+		shell.queue_free()
+		return
+	var row: Button = shell._incident_panel._row_buttons.get(incident.id)
+	_check(row != null, "desktop call row is built in the left column")
+	if row != null:
+		await _click(row)
+	_check(shell._selected_incident_id == incident.id, "desktop call row selects the call")
+	var guard := 0
+	while shell._dialogue_panel.visible and guard < 10:
+		var choice := _first_button(shell._dialogue_panel._choices_box)
+		if choice == null:
+			break
+		await _click(choice)
+		guard += 1
+	_check(not shell._dialogue_panel.visible, "desktop dialogue completes with the mouse")
+
+	var boxes: Dictionary = shell._dispatch_panel._checkboxes
+	_check(not boxes.is_empty(), "desktop dispatch lists available units")
+	if boxes.is_empty():
+		await _save_shot("desktop")
+		shell.queue_free()
+		return
+	var unit_id := int(boxes.keys()[0])
+	await _click(boxes[unit_id])
+	_check(shell._dispatch_panel.selected_unit_ids().has(unit_id), "desktop mouse ticks a unit")
+	await _click(shell._dispatch_panel._dispatch_button)
+	_check(incident.assigned_units.has(unit_id), "desktop dispatch assigns the unit")
+	var arrived := await _tick_until_arrival(shell, incident.id, unit_id)
+	_check(arrived, "desktop unit arrives on scene")
+	if arrived and shell._simulation.incidents.has(incident.id):
+		await _frames(20)
+		var action := _first_enabled_action(shell)
+		_check(action != null, "desktop tactical action unlocks")
+		if action != null:
+			await _click(action)
+
+	# Desktop parity for the controls that only lived in the phone More tab.
+	var level_before: int = shell._audio_level_index
+	await _click(shell._hud_audio_button)
+	_check(shell._audio_level_index == (level_before + 1) % 3, "desktop volume button cycles the master level")
+	tutorial.skip()
+	await _frames(4)
+	await _click(shell._hud_guide_button)
+	_check(tutorial.is_active() and tutorial.current_index() == 0, "desktop GUIDE replays the tutorial from the start")
+	tutorial.skip()
+	await _frames(4)
+
+	await _save_shot("desktop")
 	shell.queue_free()
 	await _frames(6)
 
@@ -376,6 +476,11 @@ func _click(control: Control) -> void:
 	if control == null or not control.is_visible_in_tree():
 		return
 	var pos := _to_window(control.get_global_rect().get_center())
+	var motion := InputEventMouseMotion.new()
+	motion.position = pos
+	motion.global_position = pos
+	Input.parse_input_event(motion)
+	await process_frame
 	var press := InputEventMouseButton.new()
 	press.button_index = MOUSE_BUTTON_LEFT
 	press.pressed = true
@@ -441,6 +546,15 @@ func _first_button(parent: Node) -> Button:
 	return null
 
 
+func _button_with_text(parent: Node, text: String) -> Button:
+	if parent == null:
+		return null
+	for child in parent.get_children():
+		if child is Button and child.text == text:
+			return child
+	return null
+
+
 func _first_enabled_action(shell: Control) -> Button:
 	if shell._tactical_panel == null:
 		return null
@@ -456,6 +570,22 @@ func _assert_no_tray_overlap(shell: Control, label: String) -> void:
 	var hud: Rect2 = shell._hud.get_global_rect()
 	_check(not cluster.intersects(tray), "%s touch cluster does not cover the tray" % label)
 	_check(not cluster.intersects(hud), "%s touch cluster does not cover the HUD" % label)
+
+
+## The five tray tabs must all be readable, not clipped by the tab bar width.
+func _assert_tabs_fit(shell: Control, label: String) -> void:
+	var tab_bar: TabBar = shell._narrow_tabs.get_tab_bar()
+	if tab_bar == null:
+		_check(false, "%s tray has a tab bar" % label)
+		return
+	var fits := true
+	var widest := 0.0
+	for index in tab_bar.tab_count:
+		var rect := tab_bar.get_tab_rect(index)
+		widest = maxf(widest, rect.end.x)
+		if rect.end.x > tab_bar.size.x + 1.0:
+			fits = false
+	_check(fits, "%s all %d tray tabs fit (widest %.0f of %.0f)" % [label, tab_bar.tab_count, widest, tab_bar.size.x])
 
 
 func _frames(count: int) -> void:

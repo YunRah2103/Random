@@ -108,7 +108,7 @@ static func should_stack_panels(mode: String) -> bool:
 static func tray_tabs(mode: String) -> Array[String]:
 	var resolved := _valid_mode(mode)
 	if resolved.begins_with("phone"):
-		return ["Calls", "Units", "Dispatch", "Tactical", "HQ"]
+		return ["Calls", "Units", "Dispatch", "Tactical", "More"]
 	if resolved == "tablet":
 		return ["Calls", "Units", "Dispatch", "Tactical"]
 	return []

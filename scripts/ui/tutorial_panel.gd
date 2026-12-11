@@ -41,6 +41,12 @@ const DEFAULT_STEPS: Array[Dictionary] = [
 		"hint": "Tap a call marker to open it."
 	},
 	{
+		"title": "Start the shift",
+		"text": "The shift clock drives calls, traffic and unit movement. Press a speed button to begin - 1x is real time for the city, and you can pause whenever you need to think.",
+		"hint": "Press 1x or faster in the top bar.",
+		"action": "start_shift"
+	},
+	{
 		"title": "Incoming calls",
 		"text": "Calls arrive with branching dialogue. Your replies set flags that change severity and which services are needed.",
 		"hint": "Tap a call in the Calls tab or on the map to answer it.",
@@ -74,6 +80,15 @@ const DEFAULT_STEPS: Array[Dictionary] = [
 		"hint": "Load a save and pick up exactly where you left off."
 	}
 ]
+
+## Tray tab that should be in front while a step waits for an action. The shell
+## uses this so the player never has to guess where the next tap belongs.
+const ACTION_FOCUS := {
+	"select_call": "calls",
+	"dispatch_unit": "dispatch",
+	"tactical_action": "tactical",
+	"patrol_unit": "units",
+}
 
 var _steps: Array[Dictionary] = []
 var _index := 0
@@ -112,10 +127,13 @@ func _build_ui() -> void:
 
 	_card = PanelContainer.new()
 	_card.custom_minimum_size = Vector2(CARD_WIDTH, 0.0)
-	_card.mouse_filter = Control.MOUSE_FILTER_STOP
+	# The card is guidance, not a modal: taps on its background must still reach
+	# the map underneath, while its buttons keep working normally.
+	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_center.add_child(_card)
 
 	var content := VBoxContainer.new()
+	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_theme_constant_override("separation", UiTheme.SPACE_MD)
 	_card.add_child(content)
 
@@ -130,6 +148,7 @@ func _build_ui() -> void:
 
 func _build_header(parent: VBoxContainer) -> void:
 	var header := HBoxContainer.new()
+	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_theme_constant_override("separation", UiTheme.SPACE_SM)
 	parent.add_child(header)
 	header.add_child(_section_label("Tutorial"))
@@ -173,6 +192,7 @@ func _build_footer(parent: VBoxContainer) -> void:
 	parent.add_child(_rule())
 
 	var footer := HBoxContainer.new()
+	footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	footer.add_theme_constant_override("separation", UiTheme.SPACE_MD)
 	parent.add_child(footer)
 
@@ -242,6 +262,18 @@ func progress() -> float:
 
 func is_active() -> bool:
 	return _active
+
+
+## Tray tab ("calls" / "dispatch" / "tactical" / "units") the current step needs
+## in front, or "" when the step is informational.
+static func focus_for_action(action_id: String) -> String:
+	return str(ACTION_FOCUS.get(action_id.strip_edges(), ""))
+
+
+func current_focus() -> String:
+	if not _active:
+		return ""
+	return focus_for_action(str(current_step().get("action", "")))
 
 
 ## Temporarily hides the card (for example while a call dialogue needs the

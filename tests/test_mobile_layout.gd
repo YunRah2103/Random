@@ -96,7 +96,7 @@ func test_stack_and_tabs() -> String:
 	var tabs := MobileLayout.tray_tabs("phone_portrait")
 	if tabs.size() < 5:
 		return "phone tray should expose every essential tab, got %d" % tabs.size()
-	for required in ["Calls", "Units", "Dispatch", "Tactical", "HQ"]:
+	for required in ["Calls", "Units", "Dispatch", "Tactical", "More"]:
 		if not tabs.has(required):
 			return "phone tray missing tab " + required
 	if not MobileLayout.tray_tabs("desktop").is_empty():

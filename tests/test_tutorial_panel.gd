@@ -167,7 +167,7 @@ func test_core_loop_steps_are_action_gated() -> String:
 			actions.append(action)
 	if gated < 3:
 		return "expected at least 3 action-gated default steps, got %d" % gated
-	for required in ["select_call", "dispatch_unit", "tactical_action"]:
+	for required in ["start_shift", "select_call", "dispatch_unit", "tactical_action"]:
 		if not actions.has(required):
 			return "missing action-gated step for '%s'" % required
 	return ""
@@ -302,6 +302,35 @@ func test_layout_modes() -> String:
 		result = "resizing should keep the current step rendered"
 	_remove_save()
 	_despawn(panel)
+	return result
+
+
+## The shell follows this mapping to bring the right tray tab forward while a
+## guided step waits for an action.
+func test_action_focus_contract() -> String:
+	if TutorialPanel.focus_for_action("select_call") != "calls":
+		return "select_call should focus the Calls tab"
+	if TutorialPanel.focus_for_action("dispatch_unit") != "dispatch":
+		return "dispatch_unit should focus the Dispatch tab"
+	if TutorialPanel.focus_for_action("tactical_action") != "tactical":
+		return "tactical_action should focus the Tactical tab"
+	if not TutorialPanel.focus_for_action("").is_empty():
+		return "an informational step should not force a tab"
+	_remove_save()
+	var panel := _spawn()
+	var steps: Array[Dictionary] = [
+		{"title": "Do it", "text": "Dispatch", "hint": "tick a unit", "action": "dispatch_unit"},
+		{"title": "Done", "text": "Next", "hint": "next"},
+	]
+	panel.start(steps)
+	var result := ""
+	if panel.current_focus() != "dispatch":
+		result = "current_focus() should report the pending action's tab"
+	panel.notify_action("dispatch_unit")
+	if result.is_empty() and not panel.current_focus().is_empty():
+		result = "current_focus() should clear on a non-action step"
+	_despawn(panel)
+	_remove_save()
 	return result
 
 
