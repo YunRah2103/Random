@@ -265,6 +265,8 @@ func _update_summary() -> void:
 		for service in services:
 			names.append(UiTheme.service_short_name(service))
 		parts.append("NEEDS " + _join_text(names, " + "))
+	if _incident.has("required"):
+		parts.append("UNITS %d" % maxi(1, int(_incident.get("required", 1))))
 	var stage := str(_incident.get("stage", "")).strip_edges()
 	if not stage.is_empty():
 		parts.append(stage.replace("_", " ").to_upper())

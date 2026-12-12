@@ -416,6 +416,87 @@ func _action_row(rows: Array[Dictionary], action_id: String) -> Dictionary:
 	return {}
 
 
+func test_severity_bonus_scales_rolls() -> String:
+	var catalog := IncidentDefinition.load_catalog(CATALOG_PATH)
+	var normal := IncidentGenerator.new(catalog, _seeded_rng(5))
+	var hard := IncidentGenerator.new(catalog, _seeded_rng(5))
+	hard.severity_bonus = 2
+	var normal_total := 0
+	var hard_total := 0
+	for i in 120:
+		var normal_severity := normal._roll_severity()
+		var hard_severity := hard._roll_severity()
+		if normal_severity < 1 or normal_severity > Incident.MAX_SEVERITY:
+			return "normal severity out of range: %d" % normal_severity
+		if hard_severity < 1 or hard_severity > Incident.MAX_SEVERITY:
+			return "hard severity out of range: %d" % hard_severity
+		normal_total += normal_severity
+		hard_total += hard_severity
+	if hard_total <= normal_total:
+		return "the difficulty severity bonus should raise rolled severity (%d vs %d)" % [hard_total, normal_total]
+	return ""
+
+
+func test_unattended_call_escalates_once_per_interval() -> String:
+	var definition := IncidentDefinition.from_dict("escalation_test", {
+		"kind": "major",
+		"title": "Test escalation",
+		"deterioration_rate": 2.0,
+		"base_resolve_minutes": 60,
+	})
+	var incident := Incident.new(definition, 1, 1)
+	var events: Array[String] = []
+	for i in 12:
+		events.append_array(incident.tick(1.0, 0))
+	if incident.escalation_level < 1:
+		return "an unattended dangerous call should escalate, level %d" % incident.escalation_level
+	if incident.severity <= 1:
+		return "escalation should raise severity, got %d" % incident.severity
+	if not events.has("situation_escalated"):
+		return "escalation should be reported in the event log"
+	var level_after: int = incident.escalation_level
+	for i in 8:
+		incident.tick(1.0, 2)
+	if incident.escalation_level != level_after:
+		return "crews on scene should stabilise the call instead of escalating it"
+	if incident.escalation_level > Incident.MAX_ESCALATION:
+		return "escalation should be capped at %d" % Incident.MAX_ESCALATION
+	return ""
+
+
+func test_call_grace_period_before_deterioration() -> String:
+	var definition := IncidentDefinition.from_dict("grace_test", {
+		"kind": "fire",
+		"title": "Test grace",
+		"deterioration_rate": 4.0,
+		"base_resolve_minutes": 30,
+	})
+	var incident := Incident.new(definition, 2, 2)
+	var start := incident.danger
+	incident.tick(1.0, 0)
+	if not is_equal_approx(incident.danger, start):
+		return "danger should not rise during the intake grace period (%f -> %f)" % [start, incident.danger]
+	for i in 4:
+		incident.tick(1.0, 0)
+	if incident.danger <= start:
+		return "danger should rise once the grace period is over"
+	return ""
+
+
+func test_report_carries_saved_casualties() -> String:
+	var definition := IncidentDefinition.from_dict("saved_test", {"kind": "medical"})
+	var incident := Incident.new(definition, 3, 2)
+	incident.stage = Incident.STAGE_RESOLVED
+	incident.casualties = 0
+	incident.saved_casualties = 2
+	var report := incident.final_report()
+	if int(report.get("saved_casualties", 0)) != 2:
+		return "final report should carry the transported casualty count"
+	if bool(report.get("false_alarm", true)):
+		return "a normal resolved call is not a false alarm"
+	return ""
+
+
 func _seeded_rng(seed_value: int) -> RandomNumberGenerator:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value

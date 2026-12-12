@@ -3,12 +3,14 @@ extends RefCounted
 ## Picks incidents from the catalog, weighted by kind and time of day, and spawns
 ## them on a random road point of the city.
 
-const BASE_SPAWN_MINUTES := 6.0
+const BASE_SPAWN_MINUTES := 9.0
 const MIN_SPAWN_MINUTES := 1.0
 const MAX_SPAWN_MINUTES := 45.0
 
 var catalog: Dictionary = {}
 var rng: RandomNumberGenerator
+## Applied to every rolled severity (difficulty preset); clamped to the valid range.
+var severity_bonus: int = 0
 
 var _next_id: int = 0
 var _recent_ids: Array[String] = []
@@ -97,11 +99,14 @@ func generate(city: CityMapData, hour: int = -1) -> Incident:
 
 func _roll_severity() -> int:
 	var roll := rng.randf()
+	var severity := 1
 	if roll < 0.55:
-		return 1
-	if roll < 0.85:
-		return 2
-	return 3
+		severity = 1
+	elif roll < 0.85:
+		severity = 2
+	else:
+		severity = 3
+	return clampi(severity + severity_bonus, 1, Incident.MAX_SEVERITY)
 
 
 func _pick_road_point(city: CityMapData) -> Dictionary:

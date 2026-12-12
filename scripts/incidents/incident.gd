@@ -14,6 +14,13 @@ const MAX_DANGER := 100.0
 const MAX_SEVERITY := 3
 const MAX_WATER := 100.0
 const MILESTONE_THRESHOLDS: Array[float] = [25.0, 50.0, 75.0]
+## An unattended call that stays dangerous this long gets worse: severity up,
+## danger up. Capped so a neglected call is hard but not automatically lost.
+const ESCALATION_INTERVAL_MINUTES := 5.0
+const ESCALATION_DANGER_THRESHOLD := 30.0
+const MAX_ESCALATION := 2
+## The opening minutes of a call are intake and dispatch time, not scene time.
+const CALL_GRACE_MINUTES := 2.0
 
 ## Which services can act on which incident kinds.
 const SERVICE_KINDS := {
@@ -244,6 +251,9 @@ var false_alarm_suspected := false
 var false_alarm_confessed := false
 var intake_escalation := 0
 var intake_seed := 0
+## Escalation and casualties moved to hospital, both carried in the report.
+var escalation_level := 0
+var saved_casualties := 0
 
 ## Tactical state: performed actions, cooldowns, scenario flags and fire water.
 var flags: Dictionary = {}
@@ -257,6 +267,7 @@ var responded_services: Dictionary = {}
 var _first_unit_minute: float = -1.0
 var _emitted_milestones: Dictionary = {}
 var _applied_call_flags: Dictionary = {}
+var _last_escalation_minute: float = 0.0
 
 
 func _init(p_definition: IncidentDefinition = null, p_id: int = 0, p_severity: int = 1) -> void:
@@ -288,8 +299,15 @@ func tick(delta_minutes: float, units_on_scene: int, coverage: float = 1.0) -> A
 	var deterioration := 1.0
 	if definition != null:
 		deterioration = definition.deterioration_rate
+	# The first couple of minutes are the caller still giving details and the
+	# dispatcher reading the call: the scene does not fall apart that fast.
+	var unattended_minutes := delta_minutes
+	if units <= 0:
+		var age_before := maxf(0.0, elapsed_minutes - delta_minutes)
+		var grace_overlap := clampf(CALL_GRACE_MINUTES - age_before, 0.0, delta_minutes)
+		unattended_minutes = maxf(0.0, delta_minutes - grace_overlap)
 	if units <= 0 or coverage <= 0.0:
-		danger += deterioration * severity_multiplier() * delta_minutes
+		danger += deterioration * severity_multiplier() * unattended_minutes
 	elif coverage < 1.0:
 		danger += deterioration * severity_multiplier() * 0.20 * delta_minutes
 		progress_minutes = minf(progress_minutes + float(units) * coverage * delta_minutes * 0.45, required_progress() * 0.85)
@@ -297,6 +315,17 @@ func tick(delta_minutes: float, units_on_scene: int, coverage: float = 1.0) -> A
 		danger -= float(units) * (1.5 + 0.5 * float(severity)) * delta_minutes
 		progress_minutes += float(units) * delta_minutes
 	danger = clampf(danger, 0.0, MAX_DANGER)
+
+	# Neglected calls get worse. Once a crew is on scene the situation is
+	# stabilised, so escalation only applies while the scene is unattended.
+	if units <= 0 and escalation_level < MAX_ESCALATION \
+			and danger >= ESCALATION_DANGER_THRESHOLD \
+			and elapsed_minutes - _last_escalation_minute >= ESCALATION_INTERVAL_MINUTES:
+		escalation_level += 1
+		_last_escalation_minute = elapsed_minutes
+		severity = mini(MAX_SEVERITY, severity + 1)
+		danger = minf(MAX_DANGER, danger + 5.0)
+		events.append("situation_escalated")
 
 	for threshold in MILESTONE_THRESHOLDS:
 		if danger >= threshold and not _emitted_milestones.has(threshold):
@@ -371,6 +400,8 @@ func final_report() -> Dictionary:
 		"success": success,
 		"score": score,
 		"casualties": casualties,
+		"saved_casualties": saved_casualties,
+		"escalation": escalation_level,
 		"response_minutes": snappedf(maxf(0.0, response_minutes), 0.1),
 		"false_alarm": false_call,
 	}

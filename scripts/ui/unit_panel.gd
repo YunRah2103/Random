@@ -6,6 +6,8 @@ signal unit_selected(id: int)
 signal patrol_requested(id: int)
 ## Manual order: pull the selected unit off its call and send it home.
 signal recall_requested(id: int)
+## Manual order: stand the selected unit down to recover, or wake it.
+signal rest_requested(id: int)
 
 const FILTERS: Array[Dictionary] = [
 	{"id": "all", "label": "All"},
@@ -25,6 +27,7 @@ var _row_group: ButtonGroup
 var _row_buttons: Dictionary = {}
 var _patrol_button: Button
 var _recall_button: Button
+var _rest_button: Button
 
 
 func _build_ui() -> void:
@@ -91,6 +94,16 @@ func _build_ui() -> void:
 	_recall_button.pressed.connect(_on_recall_pressed)
 	actions.add_child(_recall_button)
 
+	_rest_button = Button.new()
+	_rest_button.text = "REST"
+	_rest_button.tooltip_text = "Stand the selected unit down so its crew recovers"
+	_rest_button.disabled = true
+	_rest_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rest_button.custom_minimum_size = Vector2(MIN_TOUCH_SIZE, MIN_TOUCH_SIZE)
+	_rest_button.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_XS)
+	_rest_button.pressed.connect(_on_rest_pressed)
+	actions.add_child(_rest_button)
+
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -133,7 +146,7 @@ func _rebuild() -> void:
 		var empty := _label("No units match this filter.", UiTheme.FONT_SIZE_SM, UiTheme.MUTED)
 		empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_list.add_child(empty)
-	_count_label.text = "%d" % filtered.size()
+	_count_label.text = "%d/%d ready" % [_ready_count(filtered), filtered.size()]
 	_apply_selection()
 	_refresh_patrol_button()
 
@@ -242,12 +255,28 @@ func _refresh_patrol_button() -> void:
 		_patrol_button.text = "PATROL"
 		if _recall_button != null:
 			_recall_button.disabled = true
+		if _rest_button != null:
+			_rest_button.disabled = true
+			_rest_button.text = "REST"
 		return
 	_patrol_button.disabled = false
 	_patrol_button.text = "CANCEL PATROL" if str(row.get("state", "")) == "patrolling" else "PATROL"
+	var state := str(row.get("state", ""))
 	if _recall_button != null:
-		var state := str(row.get("state", ""))
 		_recall_button.disabled = state != "en_route" and state != "on_scene"
+	if _rest_button != null:
+		_rest_button.text = "WAKE" if state == "resting" else "REST"
+		_rest_button.disabled = not (state == "idle" or state == "resting")
+
+
+## Units that can take a new order right now (moving home still counts).
+func _ready_count(rows: Array[Dictionary]) -> int:
+	var count := 0
+	for row in rows:
+		var state := str(row.get("state", ""))
+		if state == "idle" or state == "returning" or state == "patrolling":
+			count += 1
+	return count
 
 
 func _row_for(id: int) -> Dictionary:
@@ -265,6 +294,11 @@ func _on_patrol_pressed() -> void:
 func _on_recall_pressed() -> void:
 	if _selected_id >= 0:
 		recall_requested.emit(_selected_id)
+
+
+func _on_rest_pressed() -> void:
+	if _selected_id >= 0:
+		rest_requested.emit(_selected_id)
 
 
 func _on_filter_toggled(pressed: bool, filter_id: String) -> void:

@@ -91,9 +91,13 @@ func _update_rows(sorted: Array[Dictionary]) -> void:
 		stage_label.add_theme_color_override("font_color", _stage_color(stage))
 		var risk_label: Label = refs["risk"]
 		var danger := float(row.get("danger", 0.0))
-		risk_label.visible = danger >= 35.0
+		var escalation := int(row.get("escalation", 0))
+		risk_label.visible = danger >= 35.0 or escalation > 0
 		if risk_label.visible:
-			risk_label.text = "RISK %d" % roundi(danger)
+			var risk_text := "RISK %d" % roundi(danger) if danger >= 35.0 else ""
+			if escalation > 0:
+				risk_text += (" " if not risk_text.is_empty() else "") + "ESC %d" % escalation
+			risk_label.text = risk_text
 			risk_label.add_theme_color_override(
 				"font_color", UiTheme.DANGER if danger >= 65.0 else UiTheme.WARNING
 			)

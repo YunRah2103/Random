@@ -5,6 +5,8 @@ extends UiPanel
 signal action_requested(action_id: String)
 signal next_call_requested()
 signal next_shift_requested()
+## Between-shift management: the summary can open the fleet/career screen.
+signal manage_fleet_requested()
 
 const SERVICE_COLORS := {
 	"police": Color("#4da3ff"),
@@ -18,6 +20,7 @@ var _actions: Array[Dictionary] = []
 var _meta_label: Label
 var _summary_label: Label
 var _stage_label: Label
+var _meters_box: VBoxContainer
 var _danger_label: Label
 var _danger_bar: ProgressBar
 var _control_label: Label
@@ -38,6 +41,7 @@ var _result_box: VBoxContainer
 var _result_title: Label
 var _result_detail: Label
 var _next_button: Button
+var _fleet_button: Button
 ## True while the result card is the end-of-shift summary instead of a call.
 var _shift_mode := false
 
@@ -70,6 +74,7 @@ func _build_ui() -> void:
 	var meters := VBoxContainer.new()
 	meters.add_theme_constant_override("separation", 1)
 	box.add_child(meters)
+	_meters_box = meters
 	_danger_label = _label("DANGER 0", 10, UiTheme.DANGER)
 	meters.add_child(_danger_label)
 	_danger_bar = ProgressBar.new()
@@ -130,6 +135,14 @@ func _build_ui() -> void:
 	_next_button.pressed.connect(_on_next_pressed)
 	UiTheme.style_primary_button(_next_button)
 	_result_box.add_child(_next_button)
+	_fleet_button = Button.new()
+	_fleet_button.text = "MANAGE FLEET"
+	_fleet_button.tooltip_text = "Open the fleet and career management screen"
+	_fleet_button.custom_minimum_size = Vector2(0.0, _touch_height())
+	_fleet_button.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SM)
+	_fleet_button.pressed.connect(func() -> void: manage_fleet_requested.emit())
+	_fleet_button.visible = false
+	_result_box.add_child(_fleet_button)
 
 	_scroll = ScrollContainer.new()
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -179,7 +192,11 @@ func _update_meters(row: Dictionary) -> void:
 	var danger := clampf(float(row.get("danger", 0.0)), 0.0, 100.0)
 	var progress := clampf(float(row.get("progress", 0.0)), 0.0, 1.0)
 	var stage := str(row.get("stage", ""))
-	_stage_label.text = ("STAGE  " + stage.replace("_", " ").to_upper()) if not stage.is_empty() else ""
+	var escalation := int(row.get("escalation", 0))
+	var stage_text := ("STAGE  " + stage.replace("_", " ").to_upper()) if not stage.is_empty() else ""
+	if escalation > 0:
+		stage_text += ("  ·  " if not stage_text.is_empty() else "") + "ESCALATED %d" % escalation
+	_stage_label.text = stage_text
 	_danger_bar.value = danger
 	_danger_label.text = "DANGER %d" % roundi(danger)
 	_danger_label.add_theme_color_override(
@@ -187,7 +204,11 @@ func _update_meters(row: Dictionary) -> void:
 	)
 	_control_bar.value = progress * 100.0
 	_control_label.text = "CONTROL %d%%" % roundi(progress * 100.0)
-	_services_label.text = _services_text(row.get("on_scene", {}))
+	var scene_text := _services_text(row.get("on_scene", {}))
+	var beds := int(row.get("beds", -1))
+	if beds >= 0:
+		scene_text += "   BEDS %d" % beds
+	_services_label.text = scene_text
 
 
 func _services_text(on_scene: Variant) -> String:
@@ -208,6 +229,8 @@ func show_result(title: String, report: Dictionary) -> void:
 		return
 	_shift_mode = false
 	_next_button.text = "NEXT CALL"
+	if _fleet_button != null:
+		_fleet_button.visible = false
 	var success := bool(report.get("success", false))
 	var score := int(report.get("score", 0))
 	var response := float(report.get("response_minutes", 0.0))
@@ -224,11 +247,20 @@ func show_result(title: String, report: Dictionary) -> void:
 		var coordination := float(pieces.get("coordination", 0.0))
 		if coordination > 0.0:
 			parts.append("coordination +$%d" % roundi(coordination))
+		var rescue := float(pieces.get("rescue", 0.0))
+		if rescue > 0.0:
+			parts.append("rescue +$%d" % roundi(rescue))
+		var gained_xp := int(report.get("xp", 0))
+		if gained_xp > 0:
+			parts.append("XP +%d" % gained_xp)
 	else:
 		parts.append("Reputation %+d" % roundi(reputation))
 		parts.append("$%d penalty" % absi(int(round(float(report.get("reward", -300.0))))))
 	parts.append("response %dm" % roundi(response))
 	parts.append("casualties %d" % int(report.get("casualties", 0)))
+	var saved := int(report.get("saved_casualties", 0))
+	if saved > 0:
+		parts.append("%d saved" % saved)
 	_result_detail.text = _join_text(parts, "  ·  ")
 	_show_result_card()
 
@@ -247,11 +279,22 @@ func show_shift_summary(summary: Dictionary) -> void:
 	parts.append("+$%d earned" % roundi(float(summary.get("earnings", 0.0))))
 	parts.append("rep %d" % roundi(float(summary.get("reputation", 0.0))))
 	parts.append("XP %d" % int(summary.get("xp", 0)))
+	var gained := int(summary.get("xp_gained", 0))
+	if gained > 0:
+		parts.append("(+%d this shift)" % gained)
+	var saved := int(summary.get("saved_casualties", 0))
+	if saved > 0:
+		parts.append("%d saved" % saved)
+	var bonus := float(summary.get("bonus", 0.0))
+	if bonus > 0.0:
+		parts.append("shift bonus +$%d" % roundi(bonus))
 	var rank := str(summary.get("rank", "")).strip_edges()
 	if not rank.is_empty():
 		parts.append(rank)
 	_result_detail.text = _join_text(parts, "  ·  ")
 	_next_button.text = "NEXT SHIFT"
+	if _fleet_button != null:
+		_fleet_button.visible = true
 	_show_result_card()
 
 
@@ -266,12 +309,37 @@ func result_visible() -> bool:
 	return _result_scroll != null and _result_scroll.visible
 
 
+## True while the end-of-shift summary owns the result card; a closing call
+## must not wipe it.
+func showing_shift_summary() -> bool:
+	return _shift_mode and result_visible()
+
+
 func _show_result_card() -> void:
 	_result_scroll.visible = true
 	_scroll.visible = false
 	_empty_label.visible = false
+	# The outcome is the focus after a call closes. Collapsing the live-scene
+	# widgets keeps NEXT and the shift-management action inside a phone tray
+	# instead of pushing them below the screen.
+	_set_live_content_visible(false)
 	# The card may be taller than a landscape tray; land on the action button.
 	_scroll_result_to_bottom.call_deferred()
+
+
+func _set_live_content_visible(shown: bool) -> void:
+	if _summary_label != null:
+		_summary_label.visible = shown
+	if _stage_label != null:
+		_stage_label.visible = shown
+	if _meters_box != null:
+		_meters_box.visible = shown
+	if _services_label != null:
+		_services_label.visible = shown
+	if _status_label != null:
+		_status_label.visible = shown
+	if _feedback_label != null:
+		_feedback_label.visible = shown
 
 
 func _scroll_result_to_bottom() -> void:
@@ -286,6 +354,9 @@ func _hide_result() -> void:
 	_shift_mode = false
 	_result_scroll.visible = false
 	_scroll.visible = true
+	_set_live_content_visible(true)
+	if _fleet_button != null:
+		_fleet_button.visible = false
 
 
 func set_actions(rows: Array[Dictionary]) -> void:

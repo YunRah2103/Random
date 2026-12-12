@@ -235,6 +235,7 @@ func _build_ui() -> void:
 	_unit_panel.unit_selected.connect(_on_unit_selected)
 	_unit_panel.patrol_requested.connect(_on_patrol_requested)
 	_unit_panel.recall_requested.connect(_on_recall_requested)
+	_unit_panel.rest_requested.connect(_on_rest_requested)
 
 	_dispatch_panel = DispatchPanel.new()
 	_dispatch_panel.name = "Dispatch"
@@ -246,6 +247,7 @@ func _build_ui() -> void:
 	_tactical_panel.action_requested.connect(_on_action_requested)
 	_tactical_panel.next_call_requested.connect(_on_next_call_requested)
 	_tactical_panel.next_shift_requested.connect(_on_next_shift_requested)
+	_tactical_panel.manage_fleet_requested.connect(_toggle_career)
 
 	_dialogue_panel = DialoguePanel.new()
 	_dialogue_panel.visible = false
@@ -550,12 +552,14 @@ func _on_incident_closed(incident: Incident, report: Dictionary) -> void:
 			_toasts.push("Resolved: %s  +$%d" % [incident.definition.title, roundi(reward)], "success", 5.0)
 		else:
 			_toasts.push("Call failed: %s" % incident.definition.title, "danger", 5.0)
+	var keep_summary := _tactical_panel.showing_shift_summary()
 	if was_selected:
 		_selected_incident_id = -1
 		_dialogue_incident_id = -1
-		_dispatch_panel.set_incident({})
-		_tactical_panel.set_incident({})
-		_tactical_panel.set_actions([])
+		if not keep_summary:
+			_dispatch_panel.set_incident({})
+			_tactical_panel.set_incident({})
+			_tactical_panel.set_actions([])
 		_dialogue_panel.visible = false
 		if _tutorial != null:
 			_tutorial.set_suspended(false)
@@ -565,14 +569,13 @@ func _on_incident_closed(incident: Incident, report: Dictionary) -> void:
 	_refresh_hint()
 	_update_touch_actions()
 	# Keep the outcome on screen so the reward is visible after the call closes.
-	if was_selected:
+	# The card stays until the player takes the next call (NEXT CALL) or picks
+	# one from the list, so a refresh cannot wipe the reward under their eyes.
+	# A call closing after the shift summary must not replace the summary.
+	if was_selected and not keep_summary:
 		_tactical_panel.show_result(incident.definition.title, report)
 		if _drawer_open:
 			_focus_tray_tab(_tactical_panel)
-		elif not _simulation.incidents.is_empty():
-			var next: Incident = _simulation.incidents.values()[0]
-			_selected_incident_id = next.id
-			_incident_panel.select(next.id)
 	_refresh_command_bar()
 
 
@@ -690,6 +693,7 @@ func _show_incident(incident: Incident) -> void:
 		"title": incident.definition.title,
 		"severity": incident.severity,
 		"services": incident.definition.services,
+		"required": incident.definition.required_units,
 		"stage": incident.stage,
 		"meta": caller_meta,
 	})
@@ -726,6 +730,8 @@ func _show_incident(incident: Incident) -> void:
 		"progress": incident.progress_ratio(),
 		"stage": incident.stage,
 		"on_scene": on_scene,
+		"escalation": incident.escalation_level,
+		"beds": _simulation.free_hospital_beds(),
 	})
 	var scene_total := 0
 	for count in on_scene.values():
@@ -1121,6 +1127,14 @@ func _on_recall_requested(unit_id: int) -> void:
 	_refresh_hint()
 
 
+func _on_rest_requested(unit_id: int) -> void:
+	var result := _simulation.rest_unit(unit_id)
+	if _toasts != null and not str(result.get("message", "")).is_empty():
+		_toasts.push(str(result["message"]), "info" if bool(result.get("ok", false)) else "warning", 3.5)
+	_refresh_units()
+	_refresh_hint()
+
+
 func _on_action_requested(action_id: String) -> void:
 	if _selected_incident_id < 0:
 		return
@@ -1441,6 +1455,7 @@ func _incident_row(incident: Incident) -> Dictionary:
 		"danger": incident.danger,
 		"progress": incident.progress_ratio(),
 		"units": incident.assigned_units.size(),
+		"escalation": incident.escalation_level,
 	}
 
 

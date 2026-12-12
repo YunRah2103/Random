@@ -304,3 +304,186 @@ func test_investigative_call_requires_location() -> String:
 	if not restored.location_known or not restored.nature_known:
 		return "triage state must survive saving"
 	return ""
+
+
+func _ambulance_on_scene(sim: Simulation, incident: Incident) -> Unit:
+	for unit in sim.units.values():
+		if unit.service == "ambulance":
+			unit.state = Unit.STATE_ON_SCENE
+			unit.target_incident_id = incident.id
+			if not incident.assigned_units.has(unit.id):
+				incident.assigned_units.append(unit.id)
+			return unit
+	return null
+
+
+func test_hospital_transport_holds_bed_until_arrival() -> String:
+	var sim := _make_sim(41)
+	sim.clock.set_speed(4.0)
+	sim.career.add_goal("save_casualties", "Save", 5.0)
+	sim._spawn_incident()
+	var incident: Incident = sim.incidents.values()[0]
+	incident.casualties = 2
+	incident.flags["triaged"] = true
+	var ambulance := _ambulance_on_scene(sim, incident)
+	if ambulance == null:
+		return "no ambulance in the fleet"
+	var beds_before := sim.free_hospital_beds()
+	var result := sim.perform_tactical_action(incident.id, "ambulance_transport")
+	if not bool(result.get("ok", false)):
+		return "transport failed: " + str(result.get("message", ""))
+	if sim.free_hospital_beds() != beds_before - 1:
+		return "a transport should hold one hospital bed"
+	if incident.saved_casualties != 1:
+		return "the incident should count the transported casualty"
+	if ambulance.state != Unit.STATE_TRANSPORTING:
+		return "the ambulance should be transporting, got %s" % ambulance.state
+	if sim._hospital_recovery.is_empty() or bool(sim._hospital_recovery[0].get("active", true)):
+		return "bed recovery must wait until the ambulance reaches the hospital"
+	for i in 400:
+		sim.tick(1.0)
+		if ambulance.state != Unit.STATE_TRANSPORTING:
+			break
+	if ambulance.state == Unit.STATE_TRANSPORTING:
+		return "the ambulance never reached the hospital"
+	if not bool(sim._hospital_recovery[0].get("active", false)):
+		return "arrival should start the bed recovery timer"
+	for i in 20:
+		sim.tick(1.0)
+	if sim.free_hospital_beds() != beds_before:
+		return "the bed should free up after recovery (%d vs %d)" % [sim.free_hospital_beds(), beds_before]
+	if sim.career.goal_progress("save_casualties") < 1.0:
+		return "transporting a casualty should progress the save goal"
+	return ""
+
+
+func test_rest_recovers_fatigue_and_blocks_busy_units() -> String:
+	var sim := _make_sim(42)
+	var unit: Unit = sim.units.values()[0]
+	unit.fatigue = 50.0
+	unit.state = Unit.STATE_IDLE
+	var result := sim.rest_unit(unit.id)
+	if not bool(result.get("ok", false)) or unit.state != Unit.STATE_RESTING:
+		return "an idle unit should stand down for rest, got %s" % unit.state
+	var fatigue_before := unit.fatigue
+	for i in 10:
+		sim.tick(1.0)
+	if unit.fatigue >= fatigue_before:
+		return "resting should recover fatigue (%f -> %f)" % [fatigue_before, unit.fatigue]
+	if not bool(sim.rest_unit(unit.id).get("ok", false)) or unit.state != Unit.STATE_IDLE:
+		return "waking a resting unit should return it to idle"
+	unit.state = Unit.STATE_EN_ROUTE
+	if bool(sim.rest_unit(unit.id).get("ok", true)):
+		return "a responding unit must not be able to rest"
+	return ""
+
+
+func test_resolution_awards_xp() -> String:
+	var sim := _make_sim(43)
+	var xp_before := sim.career.xp
+	sim._spawn_incident()
+	var incident: Incident = sim.incidents.values()[0]
+	incident.stage = Incident.STAGE_RESOLVED
+	incident.danger = 5.0
+	sim._close_incident(incident)
+	if sim.career.xp <= xp_before:
+		return "a resolved call should award career XP"
+	if sim.shift_xp <= 0:
+		return "the shift should track the XP gained"
+	return ""
+
+
+func test_shift_completion_pays_bonus() -> String:
+	var sim := _make_sim(44)
+	sim.career.goals.clear()
+	sim.career.set_goals([{"id": "resolve_incidents", "text": "Resolve", "target": 1.0}])
+	var captured := {}
+	sim.shift_completed.connect(func(summary: Dictionary) -> void: captured["summary"] = summary)
+	sim._spawn_incident()
+	var incident: Incident = sim.incidents.values()[0]
+	incident.stage = Incident.STAGE_RESOLVED
+	incident.danger = 5.0
+	sim._close_incident(incident)
+	if not sim.shift_complete:
+		return "the shift should complete when its last goal is done"
+	var summary: Dictionary = captured.get("summary", {})
+	if float(summary.get("bonus", 0.0)) <= 0.0:
+		return "the shift summary should include the completion bonus"
+	if int(summary.get("xp_gained", 0)) <= 0:
+		return "the shift summary should include the XP gained"
+	if sim.shift_bonus <= 0.0:
+		return "the bonus should be recorded on the simulation"
+	return ""
+
+
+func test_pacing_accelerates_with_resolved_calls() -> String:
+	var sim := _make_sim(45)
+	var base := sim._pacing_multiplier()
+	sim.calls_resolved = 6
+	var busy := sim._pacing_multiplier()
+	if busy <= base:
+		return "pacing should accelerate as calls are resolved (%f -> %f)" % [base, busy]
+	sim.calls_resolved = 1000
+	if sim._pacing_multiplier() > Simulation.PACING_MAX:
+		return "pacing must be capped"
+	return ""
+
+
+func test_hospitals_and_shift_counters_survive_save() -> String:
+	var sim := _make_sim(46)
+	sim.hospitals[0]["patients"] = 3
+	sim._hospital_recovery.append({"hospital_id": 0, "minutes_left": 9.0, "unit_id": 7, "active": true})
+	sim.shift_xp = 77
+	sim.shift_saved_casualties = 4
+	sim.shift_bonus = 123.0
+	var other := Simulation.new()
+	other.setup(CityMapData.generate_synthetic(5, Vector2(900, 700)), "normal", 8)
+	if not other.restore(sim.snapshot()):
+		return "restore failed"
+	if int(other.hospitals[0].get("patients", 0)) != 3:
+		return "hospital occupancy was not restored"
+	if not (other.hospitals[0].get("position", null) is Vector2):
+		return "hospital position should restore as a Vector2"
+	if other._hospital_recovery.size() != 1 or not bool(other._hospital_recovery[0].get("active", false)):
+		return "the bed recovery job was not restored"
+	if other.shift_xp != 77 or other.shift_saved_casualties != 4 or not is_equal_approx(other.shift_bonus, 123.0):
+		return "shift counters were not restored"
+	return ""
+
+
+func test_false_alarm_can_be_confessed_and_cancelled() -> String:
+	var sim := _make_sim(47)
+	var definition := IncidentDefinition.from_dict("false_test", {
+		"kind": "crime",
+		"title": "Suspicious noise",
+		"intake": {"false_alarm_chance": 1.0},
+	})
+	var incident := Incident.new(definition, 500, 1)
+	incident.position = sim.city.bounds.get_center()
+	sim.incidents[incident.id] = incident
+	sim._prepare_intake(incident)
+	if not incident.false_alarm:
+		return "a guaranteed false-alarm chance should mark the call"
+	incident.intake_follow_ups = [{
+		"id": "probe", "question": "What do you see?", "reply": "Nothing.", "probe": true,
+	}]
+	var probe: Dictionary = {}
+	for choice in incident.intake_choices():
+		if str(choice.get("intake", "")) == "follow_up":
+			probe = choice
+			break
+	if probe.is_empty():
+		return "the follow-up probe should be offered"
+	incident.answer_intake(probe)
+	if not incident.false_alarm_confessed:
+		return "a probe follow-up should let the caller confess"
+	var cancel: Dictionary = {}
+	for choice in incident.intake_choices():
+		if str(choice.get("intake", "")) == "cancel":
+			cancel = choice
+	if cancel.is_empty():
+		return "a confessed false alarm should offer a cancel choice"
+	var result := incident.answer_intake(cancel)
+	if not bool(result.get("cancel", false)) or incident.stage != Incident.STAGE_RESOLVED:
+		return "cancelling should resolve the call without units"
+	return ""

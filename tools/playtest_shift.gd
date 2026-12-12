@@ -70,6 +70,8 @@ func _play_shift(size: Vector2i, label: String) -> void:
 	var shell := await _boot(size)
 	var sim = shell._simulation
 	_check(not sim.shift_complete, "%s shift starts incomplete" % label)
+	var shift_start_minutes: float = sim.clock.total_minutes
+	var xp_before: int = sim.career.xp
 
 	# Pause is a real toggle on the HUD.
 	await _click(shell._hud._pause_button)
@@ -85,11 +87,12 @@ func _play_shift(size: Vector2i, label: String) -> void:
 	var calls_resolved := 0
 	var calls_failed := 0
 	var handled: Dictionary = {}
+	var stats := {"max_concurrent": 0, "seen": {}}
 	var shot_incoming := false
 	var shot_dispatch := false
 	var shot_tactical := false
 	while not sim.shift_complete and calls_seen < CALL_GUARD:
-		var incident := await _next_call(shell, handled)
+		var incident := await _next_call(shell, handled, stats)
 		if incident == null:
 			_check(false, "%s a call arrives for call %d" % [label, calls_seen + 1])
 			break
@@ -99,7 +102,7 @@ func _play_shift(size: Vector2i, label: String) -> void:
 		if not shot_incoming:
 			shot_incoming = true
 			await _save("incoming_%s" % label)
-		var outcome := await _work_call(shell, incident, label, not shot_dispatch, not shot_tactical)
+		var outcome := await _work_call(shell, incident, label, not shot_dispatch, not shot_tactical, stats)
 		shot_dispatch = shot_dispatch or outcome.get("saw_dispatch", false)
 		shot_tactical = shot_tactical or outcome.get("saw_tactical", false)
 		if bool(outcome.get("resolved", false)):
@@ -115,6 +118,16 @@ func _play_shift(size: Vector2i, label: String) -> void:
 	print("  calls seen %d, resolved %d, failed %d, shift complete %s" % [
 		calls_seen, calls_resolved, calls_failed, str(sim.shift_complete)
 	])
+	var shift_minutes: float = sim.clock.total_minutes - shift_start_minutes
+	var max_concurrent := int(stats.get("max_concurrent", 0))
+	var distinct_calls := (stats.get("seen", {}) as Dictionary).size()
+	print("  shift metrics: %.0f game minutes, max %d concurrent calls, %d distinct calls, XP +%d, bonus $%d" % [
+		shift_minutes, max_concurrent, distinct_calls, sim.career.xp - xp_before, roundi(sim.shift_bonus)
+	])
+	_check(max_concurrent >= 2, "%s the shift paces simultaneous calls" % label)
+	_check(distinct_calls >= 3, "%s a shift produces a varied call mix" % label)
+	_check(sim.career.xp > xp_before, "%s the shift awards career XP" % label)
+	_check(sim.shift_bonus > 0.0, "%s completing the shift pays a bonus" % label)
 	_check(sim.shift_complete, "%s shift completes within %d calls" % [label, CALL_GUARD])
 	if sim.shift_complete:
 		_check(sim.clock.paused, "%s shift completion pauses the clock" % label)
@@ -122,8 +135,20 @@ func _play_shift(size: Vector2i, label: String) -> void:
 		await _frames(4)
 		_check(shell._tactical_panel.result_visible(), "%s shift summary card is visible" % label)
 		_check(shell._tactical_panel._next_button.text == "NEXT SHIFT", "%s summary offers NEXT SHIFT" % label)
+		_check(
+			shell._tactical_panel._result_detail.text.contains("shift bonus"),
+			"%s summary shows the completion bonus" % label
+		)
+		_check(shell._tactical_panel._fleet_button.visible, "%s summary offers fleet management" % label)
 		await _save("shift_summary_%s" % label)
+		await _click(shell._tactical_panel._fleet_button)
+		_check(shell._career_panel.visible, "%s MANAGE FLEET opens the career screen" % label)
+		await _click(shell._career_panel._close_button)
+		_check(not shell._career_panel.visible, "%s career screen closes again" % label)
+		var shift_signal := [0]
+		shell._tactical_panel.next_shift_requested.connect(func() -> void: shift_signal[0] += 1)
 		await _click(shell._tactical_panel._next_button)
+		_check(shift_signal[0] == 1, "%s NEXT SHIFT emits the request" % label)
 		_check(not sim.shift_complete, "%s NEXT SHIFT clears the summary" % label)
 		_check(not sim.clock.paused, "%s NEXT SHIFT resumes the clock" % label)
 		await _save("next_shift_%s" % label)
@@ -133,20 +158,42 @@ func _play_shift(size: Vector2i, label: String) -> void:
 	await _frames(6)
 
 
+## Records queue pressure and every call ever seen for the shift metrics.
+func _sample_stats(sim, stats: Dictionary) -> void:
+	stats["max_concurrent"] = maxi(int(stats.get("max_concurrent", 0)), sim.incidents.size())
+	var seen: Dictionary = stats.get("seen", {})
+	for open_id in sim.incidents.keys():
+		seen[open_id] = true
+	stats["seen"] = seen
+
+
 ## Waits for a call that has not been worked yet, or ticks time until one arrives.
-func _next_call(shell: Control, handled: Dictionary) -> Incident:
+## Picks the most urgent first (severity, then danger) like the Calls list and
+## records queue pressure in `stats` for the shift metrics.
+func _next_call(shell: Control, handled: Dictionary, stats: Dictionary = {}) -> Incident:
 	var sim = shell._simulation
 	for i in 1200:
+		_sample_stats(sim, stats)
+		var best: Incident = null
 		for incident in sim.incidents.values():
-			if not handled.has(incident.id):
-				return incident
+			if handled.has(incident.id):
+				continue
+			if best == null:
+				best = incident
+				continue
+			if incident.severity > best.severity:
+				best = incident
+			elif incident.severity == best.severity and incident.danger > best.danger:
+				best = incident
+		if best != null:
+			return best
 		sim.tick(1.0)
 		await process_frame
 	return null
 
 
 ## One complete call: select, dialogue, dispatch, arrival, tactical resolution.
-func _work_call(shell: Control, incident: Incident, label: String, shot_dispatch: bool, shot_tactical: bool) -> Dictionary:
+func _work_call(shell: Control, incident: Incident, label: String, shot_dispatch: bool, shot_tactical: bool, stats: Dictionary = {}) -> Dictionary:
 	var outcome := {"closed": false, "resolved": false, "saw_dispatch": false, "saw_tactical": false}
 	var sim = shell._simulation
 	var incident_id := incident.id
@@ -177,9 +224,15 @@ func _work_call(shell: Control, incident: Incident, label: String, shot_dispatch
 			await _click(row)
 	_check(shell._selected_incident_id == incident_id, "%s tapping the call row selects it" % label)
 
-	# Answer every dialogue node with real taps.
+	# Calls do not open automatically: ANSWER is the explicit action, exactly
+	# like the phone command bar.
+	if not shell._dialogue_panel.visible:
+		await _click(shell._answer_button)
+	_check(shell._dialogue_panel.visible, "%s ANSWER opens the caller dialogue" % label)
+
+	# Answer every intake question and dialogue node with real taps.
 	var guard := 0
-	while shell._dialogue_panel.visible and guard < 12:
+	while shell._dialogue_panel.visible and guard < 24:
 		var choice := _first_button(shell._dialogue_panel._choices_box)
 		if choice == null:
 			break
@@ -194,6 +247,7 @@ func _work_call(shell: Control, incident: Incident, label: String, shot_dispatch
 		available = shell._dispatch_panel._available.size()
 		if available > 0:
 			break
+		_sample_stats(sim, stats)
 		sim.tick(1.0)
 		await process_frame
 	if available <= 0:
@@ -224,6 +278,7 @@ func _work_call(shell: Control, incident: Incident, label: String, shot_dispatch
 	while incident.assigned_units.is_empty() and attempts < 8:
 		attempts += 1
 		for i in 90:
+			_sample_stats(sim, stats)
 			sim.tick(1.0)
 		await _frames(2)
 		await _click(shell._dispatch_panel._select_all_button)
@@ -242,6 +297,7 @@ func _work_call(shell: Control, incident: Incident, label: String, shot_dispatch
 			break
 		if sim.units.has(first_unit) and sim.units[first_unit].state == "on_scene":
 			break
+		_sample_stats(sim, stats)
 		sim.tick(1.0)
 	if not sim.incidents.has(incident_id):
 		outcome["closed"] = true
@@ -253,9 +309,22 @@ func _work_call(shell: Control, incident: Incident, label: String, shot_dispatch
 	await _frames(8)
 	await _focus_tab(shell, shell._tactical_panel)
 	await _frames(4)
-	var first_action := _first_enabled_action(shell)
-	_check(first_action != null, "%s a tactical action unlocks on arrival" % label)
-	outcome["saw_tactical"] = true
+	# The first unit on scene may be the wrong service for this call; keep
+	# watching as the rest of the team arrives instead of declaring failure on
+	# one frame.
+	var first_action: Button = null
+	for i in 90:
+		if not sim.incidents.has(incident_id):
+			break
+		shell._show_incident(sim.incidents[incident_id])
+		await _frames(1)
+		first_action = _first_enabled_action(shell)
+		if first_action != null:
+			break
+		_sample_stats(sim, stats)
+		sim.tick(1.0)
+	_check(first_action != null or not sim.incidents.has(incident_id), "%s a tactical action unlocks on arrival" % label)
+	outcome["saw_tactical"] = first_action != null
 	if shot_tactical:
 		await _save("tactical_%s" % label)
 
@@ -270,6 +339,7 @@ func _work_call(shell: Control, incident: Incident, label: String, shot_dispatch
 		if action != null:
 			await _click(action)
 		else:
+			_sample_stats(sim, stats)
 			sim.tick(2.0)
 		await process_frame
 	outcome["closed"] = not sim.incidents.has(incident_id)
@@ -300,6 +370,10 @@ func _boot(size: Vector2i) -> Control:
 
 
 func _focus_tab(shell: Control, panel: Control) -> void:
+	# The phone shell starts with the queue drawer closed (minimal HUD), so a
+	# player taps QUEUE before using a tray tab. Do the same here.
+	if shell._narrow_tabs != null and not shell._narrow_tabs.visible:
+		await _click(shell._drawer_button)
 	if shell._narrow_tabs != null and shell._narrow_tabs.visible:
 		shell._narrow_tabs.current_tab = panel.get_index()
 	await _frames(2)
