@@ -78,6 +78,16 @@ var shift_complete := false
 func setup(city_data: CityMapData, difficulty_id: String = "normal", seed_value: int = 12345, game_modes: GameModes = null) -> bool:
 	if city_data == null:
 		return false
+	if path_queue != null:
+		path_queue.shutdown()
+	running = false
+	units.clear()
+	incidents.clear()
+	patrol_assignments.clear()
+	_hospital_recovery.clear()
+	next_unit_id = 1
+	next_incident_id = 1
+	next_crew_id = 1
 	rng.seed = seed_value
 	traffic = TrafficSystem.new(seed_value + 17)
 	city = city_data
@@ -108,7 +118,7 @@ func setup(city_data: CityMapData, difficulty_id: String = "normal", seed_value:
 	dispatch = DispatchEngine.new(network, units)
 	economy.set_unit_upkeep(25.0, units.size())
 	economy.income_per_hour = 120.0
-	_spawn_countdown = 2.0
+	_spawn_countdown = 0.5
 	calls_resolved = 0
 	calls_failed = 0
 	shift_earnings = 0.0
@@ -142,7 +152,7 @@ func tick(real_seconds: float) -> void:
 	if _spawn_countdown <= 0.0:
 		if incidents.size() < MAX_ACTIVE_INCIDENTS:
 			_spawn_incident()
-			_spawn_countdown = generator.next_spawn_minutes(clock.hour(), difficulty.spawn_multiplier * spawn_multiplier)
+			_spawn_countdown = generator.next_spawn_minutes(clock.hour(), difficulty.spawn_multiplier * spawn_multiplier) * (1.0 + 0.20 * float(incidents.size()))
 		else:
 			# Queue is full: check back soon instead of piling up unanswered calls.
 			_spawn_countdown = 1.0
@@ -166,9 +176,15 @@ func dispatch_units(incident_id: int, unit_ids: Array[int]) -> bool:
 		return false
 	if not dispatch.assign(responsive, incident):
 		return false
-	incident.assign_units(responsive)
-	incident_updated.emit(incident)
+	var assigned: Array[int] = []
 	for unit_id in responsive:
+		var sent: Unit = units[unit_id]
+		if sent.target_incident_id == incident.id and sent.state == Unit.STATE_EN_ROUTE:
+			assigned.append(unit_id)
+			patrol_assignments.erase(unit_id)
+	incident.assign_units(assigned)
+	incident_updated.emit(incident)
+	for unit_id in assigned:
 		if units.has(unit_id):
 			unit_updated.emit(units[unit_id])
 	return true
@@ -357,7 +373,13 @@ func perform_tactical_action(incident_id: int, action_id: String) -> Dictionary:
 	var service := "police"
 	if Incident.TACTICAL_ACTIONS.has(action_id):
 		service = str(Incident.TACTICAL_ACTIONS[action_id]["service"])
-	var result := incident.perform_action(action_id, services, _service_skill_factor(incident, service, action_id))
+	if action_id == "ambulance_transport" and (incident.casualties <= 0 or free_hospital_beds() <= 0):
+		return {"ok": false, "message": "No casualty or hospital bed available"}
+	var complete_coverage := true
+	for needed in incident.definition.services:
+		if int(services.get(needed, 0)) <= 0 and not incident.responded_services.has(needed):
+			complete_coverage = false
+	var result := incident.perform_action(action_id, services, _service_skill_factor(incident, service, action_id), complete_coverage)
 	if not bool(result.get("ok", false)):
 		return result
 	if bool(result.get("transport", false)):
@@ -647,12 +669,18 @@ func _tick_incidents(minutes: float) -> void:
 	for incident_id in incidents.keys():
 		var incident: Incident = incidents[incident_id]
 		var on_scene := _units_on_scene(incident)
+		var service_counts := services_on_scene(incident)
+		var matched := 0
+		for service in incident.definition.services:
+			if int(service_counts.get(service, 0)) > 0 or incident.responded_services.has(service):
+				matched += 1
+		var coverage := float(matched) / float(maxi(1, incident.definition.services.size()))
 		for unit_id in incident.assigned_units:
 			if units.has(unit_id):
 				var scene_unit: Unit = units[unit_id]
 				if scene_unit.state == "on_scene" and scene_unit.target_incident_id == incident.id:
 					incident.responded_services[scene_unit.service] = true
-		var events := incident.tick(minutes, on_scene)
+		var events := incident.tick(minutes, on_scene, coverage)
 		for event in events:
 			notification.emit("%s - %s" % [incident.definition.title, event], "info")
 		incident_updated.emit(incident)
@@ -704,7 +732,8 @@ func _close_incident(incident: Incident) -> void:
 		economy.reputation = maxf(0.0, economy.reputation - 5.0)
 	incidents.erase(incident.id)
 	for unit_id in incident.assigned_units:
-		_send_unit_home(unit_id)
+		if units.has(unit_id) and units[unit_id].target_incident_id == incident.id and units[unit_id].state != Unit.STATE_TRANSPORTING:
+			_send_unit_home(unit_id)
 	incident_closed.emit(incident, report)
 	money_changed.emit(economy.money)
 	reputation_changed.emit(economy.reputation)

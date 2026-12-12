@@ -40,6 +40,8 @@ var viewport_size: Vector2 = Vector2(1280.0, 720.0)
 var _zoom := 0.5
 var _auto_fit := true
 var _mouse_dragging := false
+var _mouse_start := Vector2.ZERO
+var _mouse_moved := false
 var _touches: Dictionary = {}
 var _touch_start: Dictionary = {}
 var _touch_moved: Dictionary = {}
@@ -174,7 +176,11 @@ func handle_input(event: InputEvent) -> bool:
 		handled = _handle_mouse_button(event as InputEventMouseButton)
 	elif event is InputEventMouseMotion:
 		if _mouse_dragging:
-			pan((event as InputEventMouseMotion).relative)
+			var motion := event as InputEventMouseMotion
+			if motion.position.distance_to(_mouse_start) > TAP_SLOP:
+				_mouse_moved = true
+			if _mouse_moved:
+				pan(motion.relative)
 			handled = true
 	elif event is InputEventScreenTouch:
 		handled = _handle_screen_touch(event as InputEventScreenTouch)
@@ -204,7 +210,11 @@ static func classify_touch(start: Vector2, current: Vector2, duration: float) ->
 func _handle_mouse_button(button: InputEventMouseButton) -> bool:
 	if not button.pressed:
 		if button.button_index == DRAG_BUTTON or button.button_index == MOUSE_BUTTON_MIDDLE:
+			var was_dragging := _mouse_dragging
 			_mouse_dragging = false
+			if was_dragging and not _mouse_moved and button.button_index == MOUSE_BUTTON_LEFT:
+				tapped.emit(screen_to_world(button.position))
+			return was_dragging
 		return false
 	match button.button_index:
 		MOUSE_BUTTON_WHEEL_UP:
@@ -215,6 +225,8 @@ func _handle_mouse_button(button: InputEventMouseButton) -> bool:
 			return true
 		DRAG_BUTTON, MOUSE_BUTTON_MIDDLE:
 			_mouse_dragging = true
+			_mouse_start = button.position
+			_mouse_moved = false
 			return true
 	return false
 
@@ -241,7 +253,7 @@ func _handle_screen_touch(touch: InputEventScreenTouch) -> bool:
 					long_pressed.emit(screen_to_world(touch.position))
 	_pinch_distance = 0.0
 	_pinch_center = Vector2.ZERO
-	return _touches.size() > 0
+	return true
 
 
 func _handle_screen_drag(drag: InputEventScreenDrag) -> bool:
@@ -255,6 +267,8 @@ func _handle_screen_drag(drag: InputEventScreenDrag) -> bool:
 	if indices.size() < 2:
 		pan(drag.relative)
 		return true
+	for index in indices:
+		_touch_moved[index] = true
 	var first: Vector2 = _touches[indices[0]]
 	var second: Vector2 = _touches[indices[1]]
 	var center := (first + second) * 0.5

@@ -185,7 +185,7 @@ func _init(p_definition: IncidentDefinition = null, p_id: int = 0, p_severity: i
 
 ## Advances the incident. `units_on_scene` is the number of units currently at the site.
 ## Returns an event log such as ["unit_arrived", "smoke_reported", "scene_secured"].
-func tick(delta_minutes: float, units_on_scene: int) -> Array[String]:
+func tick(delta_minutes: float, units_on_scene: int, coverage: float = 1.0) -> Array[String]:
 	var events: Array[String] = []
 	if delta_minutes <= 0.0 or is_finished():
 		return events
@@ -203,8 +203,11 @@ func tick(delta_minutes: float, units_on_scene: int) -> Array[String]:
 	var deterioration := 1.0
 	if definition != null:
 		deterioration = definition.deterioration_rate
-	if units <= 0:
+	if units <= 0 or coverage <= 0.0:
 		danger += deterioration * severity_multiplier() * delta_minutes
+	elif coverage < 1.0:
+		danger += deterioration * severity_multiplier() * 0.20 * delta_minutes
+		progress_minutes = minf(progress_minutes + float(units) * coverage * delta_minutes * 0.45, required_progress() * 0.85)
 	else:
 		danger -= float(units) * (1.5 + 0.5 * float(severity)) * delta_minutes
 		progress_minutes += float(units) * delta_minutes
@@ -226,7 +229,7 @@ func tick(delta_minutes: float, units_on_scene: int) -> Array[String]:
 		stage = STAGE_FAILED
 		casualties = maxi(casualties, severity + 1)
 		events.append("incident_failed")
-	elif danger <= 0.0 or progress_ratio() >= 1.0:
+	elif units > 0 and coverage >= 1.0 and (danger <= 0.0 or progress_ratio() >= 1.0):
 		stage = STAGE_RESOLVED
 		events.append("scene_secured")
 	return events
@@ -346,7 +349,7 @@ func available_actions(services_on_scene: Dictionary) -> Array[Dictionary]:
 
 ## Executes one tactical action. The caller checks availability through available_actions().
 ## Returns {ok, message, events, transport}; transport means a casualty should be moved to hospital.
-func perform_action(action_id: String, services_on_scene: Dictionary, skill_factor: float = 1.0) -> Dictionary:
+func perform_action(action_id: String, services_on_scene: Dictionary, skill_factor: float = 1.0, complete_coverage: bool = true) -> Dictionary:
 	if is_finished():
 		return {"ok": false, "message": "Incident is already closed", "events": [], "transport": false}
 	if not TACTICAL_ACTIONS.has(action_id):
@@ -381,7 +384,7 @@ func perform_action(action_id: String, services_on_scene: Dictionary, skill_fact
 	tactical_log.append(action_id)
 	events.append("action:%s" % action_id)
 
-	if danger <= 0.0 or progress_ratio() >= 1.0:
+	if complete_coverage and (danger <= 0.0 or progress_ratio() >= 1.0):
 		stage = STAGE_RESOLVED
 		events.append("scene_secured")
 	return {

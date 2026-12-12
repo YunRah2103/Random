@@ -23,9 +23,9 @@ const STATE_EN_ROUTE := "en_route"
 const STATE_ON_SCENE := "on_scene"
 
 ## Target marker radius on screen (pixels), converted to world units per zoom.
-const MARKER_SCREEN_RADIUS := 10.0
+const MARKER_SCREEN_RADIUS := 15.0
 const MIN_MARKER_RADIUS := 2.0
-const MAX_MARKER_RADIUS := 64.0
+const MAX_MARKER_RADIUS := 256.0
 ## Labels only appear once the map is zoomed in enough to keep them legible.
 const LABEL_MIN_ZOOM := 0.25
 const LABEL_SCREEN_FONT_SIZE := 12.0
