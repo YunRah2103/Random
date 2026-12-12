@@ -498,7 +498,7 @@ func _on_incident_created(incident: Incident) -> void:
 	if _audio != null:
 		_audio.play("call_alert")
 	if _toasts != null:
-		_toasts.push("Incoming call: %s" % incident.definition.title, "call", 5.0)
+		_toasts.push("Incoming call: %s" % incident.definition.title, "call", 3.0)
 	_refresh_hint()
 	_on_incident_changed(incident)
 	_ui_refresh_accum = 0.0
@@ -551,7 +551,13 @@ func _on_incident_closed(incident: Incident, report: Dictionary) -> void:
 	# Keep the outcome on screen so the reward is visible after the call closes.
 	if was_selected:
 		_tactical_panel.show_result(incident.definition.title, report)
-		_focus_tray_tab(_tactical_panel)
+		if _drawer_open:
+			_focus_tray_tab(_tactical_panel)
+		elif not _simulation.incidents.is_empty():
+			var next: Incident = _simulation.incidents.values()[0]
+			_selected_incident_id = next.id
+			_incident_panel.select(next.id)
+	_refresh_command_bar()
 
 
 func _on_next_call_requested() -> void:
@@ -1206,6 +1212,8 @@ func _on_dialogue_choice(index: int) -> void:
 		return
 	_dialogue_panel.record_response(str(choices[index].get("text", "")))
 	var node := _simulation.answer_call(call_id, index)
+	if node.has("dispatch_status"):
+		_dialogue_panel.record_system(str(node["dispatch_status"]))
 	if _is_dialogue_finished(call_id):
 		_dialogue_panel.finish_call(str(node.get("text", "")))
 	else:
@@ -1712,7 +1720,7 @@ func _build_command_bar() -> void:
 	_clear_button = _command_button(buttons, "CLEAR", _clear_command_unit)
 	_clear_button.hide()
 	_drawer_button = _command_button(buttons, "PANEL", _toggle_drawer)
-	_locate_button = _command_button(buttons, "MAP", _on_touch_centre)
+	_locate_button = _command_button(buttons, "MAP", _reset_map_view)
 	_refresh_command_bar()
 
 func _command_button(parent: Control, text: String, action: Callable) -> Button:
@@ -1750,7 +1758,7 @@ func _layout_command_bar(mode: String, dock: Dictionary) -> void:
 	_command_bar.position = Vector2(left + 6.0, size.y - bottom - 64.0)
 	_command_bar.size = Vector2(width, 62.0)
 	_drawer_button.visible = mode != "desktop"
-	_drawer_button.text = "HIDE" if _drawer_open else "PANEL"
+	_drawer_button.text = "HIDE" if _drawer_open else "QUEUE %d" % _simulation.incidents.size()
 	_place_dialogue(mode, dock)
 
 
@@ -1767,8 +1775,12 @@ func _refresh_command_bar() -> void:
 		text = "%s | P%d" % [call.definition.title, call.severity]
 	if call != null and unit == null:
 		var district := _simulation.city.district_at(call.position) if _simulation.city != null else ""
-		text += " | " + district
+		var services: Array[String] = []
+		for service in call.definition.services:
+			services.append(UiTheme.service_short_name(service))
+		text += " | " + "/".join(services) + " | " + district
 	_command_label.text = text
+	_drawer_button.text = "HIDE" if _drawer_open else "QUEUE %d" % _simulation.incidents.size()
 	_answer_button.disabled = call == null or call.dialogue == null or call.dialogue.is_finished()
 	_answer_button.text = "RESUME" if call != null and _dialogue_incident_id == call.id else "ANSWER"
 	_team_button.disabled = call == null
@@ -1841,3 +1853,7 @@ func _on_unit_dropped(unit_id: int, world: Vector2) -> void:
 		_on_incident_selected(best)
 		var ids: Array[int] = [unit_id]
 		_on_dispatch_requested(ids)
+
+func _reset_map_view() -> void:
+	if _city_view != null and _city_view.camera != null:
+		_city_view.camera.fit_to_bounds()

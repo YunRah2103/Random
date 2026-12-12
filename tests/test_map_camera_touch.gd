@@ -136,3 +136,68 @@ func test_mouse_still_works() -> String:
 			result = "left-drag should pan"
 	camera.free()
 	return result
+
+
+func test_vehicle_drag_emits_one_dispatch_drop() -> String:
+	var camera := MapCamera.new()
+	camera.setup(Rect2(0, 0, 2000, 1500), Vector2(800, 600))
+	camera.unit_at = func(_world: Vector2) -> int: return 17
+	var dropped: Array[int] = []
+	var targets: Array[Vector2] = []
+	var taps: Array[Vector2] = []
+	camera.unit_dropped.connect(func(id: int, world: Vector2) -> void:
+		dropped.append(id)
+		targets.append(world)
+	)
+	camera.tapped.connect(func(world: Vector2) -> void: taps.append(world))
+	var press := InputEventScreenTouch.new()
+	press.index = 0
+	press.position = Vector2(120, 120)
+	press.pressed = true
+	camera.handle_input(press)
+	var old_position := camera.position
+	var drag := InputEventScreenDrag.new()
+	drag.index = 0
+	drag.position = Vector2(280, 240)
+	drag.relative = Vector2(160, 120)
+	camera.handle_input(drag)
+	var release := InputEventScreenTouch.new()
+	release.index = 0
+	release.position = drag.position
+	release.pressed = false
+	camera.handle_input(release)
+	var result := ""
+	if dropped != [17] or targets.size() != 1:
+		result = "vehicle drag must emit exactly one drop"
+	elif not taps.is_empty() or old_position != camera.position:
+		result = "vehicle drag must not pan or also tap"
+	elif not targets[0].is_equal_approx(camera.screen_to_world(release.position)):
+		result = "drop target must match the world coordinate"
+	camera.free()
+	return result
+
+func test_two_finger_gesture_never_dispatches() -> String:
+	var camera := MapCamera.new()
+	camera.setup(Rect2(0, 0, 2000, 1500), Vector2(800, 600))
+	camera.unit_at = func(_world: Vector2) -> int: return 17
+	var dropped: Array[int] = []
+	camera.unit_dropped.connect(func(id: int, _world: Vector2) -> void: dropped.append(id))
+	for index in range(2):
+		var touch := InputEventScreenTouch.new()
+		touch.index = index
+		touch.position = Vector2(100 + 100 * index, 100)
+		touch.pressed = true
+		camera.handle_input(touch)
+	var drag := InputEventScreenDrag.new()
+	drag.index = 1
+	drag.position = Vector2(260, 180)
+	drag.relative = Vector2(60, 80)
+	camera.handle_input(drag)
+	for index in range(2):
+		var touch := InputEventScreenTouch.new()
+		touch.index = index
+		touch.position = Vector2(100 + 100 * index, 100)
+		touch.pressed = false
+		camera.handle_input(touch)
+	camera.free()
+	return "" if dropped.is_empty() else "pinching must never dispatch a vehicle"

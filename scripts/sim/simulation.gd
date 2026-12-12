@@ -214,7 +214,15 @@ func answer_call(incident_id: int, choice_index: int) -> Dictionary:
 	var incident: Incident = incidents[incident_id]
 	if incident.dialogue == null:
 		return {}
+	var choices := incident.dialogue.choices()
+	if choice_index < 0 or choice_index >= choices.size():
+		return {}
+	var response := str(choices[choice_index].get("text", "")).to_lower()
 	var node: Dictionary = incident.dialogue.choose(choice_index)
+	var dispatch_status := _dispatch_from_dialogue(incident, response)
+	if not dispatch_status.is_empty():
+		node = node.duplicate(true)
+		node["dispatch_status"] = dispatch_status
 	# Fold the call flags into the incident and let the good/bad choices have a
 	# real effect on danger and scene progress instead of only unlocking actions.
 	incident.flags.merge(incident.dialogue.flags(), true)
@@ -379,6 +387,10 @@ func perform_tactical_action(incident_id: int, action_id: String) -> Dictionary:
 	for needed in incident.definition.services:
 		if int(services.get(needed, 0)) <= 0 and not incident.responded_services.has(needed):
 			complete_coverage = false
+	var useful_units := 0
+	for needed in incident.definition.services:
+		useful_units += int(services.get(needed, 0))
+	complete_coverage = complete_coverage and useful_units >= incident.definition.required_units
 	var result := incident.perform_action(action_id, services, _service_skill_factor(incident, service, action_id), complete_coverage)
 	if not bool(result.get("ok", false)):
 		return result
@@ -675,6 +687,10 @@ func _tick_incidents(minutes: float) -> void:
 			if int(service_counts.get(service, 0)) > 0 or incident.responded_services.has(service):
 				matched += 1
 		var coverage := float(matched) / float(maxi(1, incident.definition.services.size()))
+		var useful_units := 0
+		for service in incident.definition.services:
+			useful_units += int(service_counts.get(service, 0))
+		coverage = minf(coverage, float(useful_units) / float(maxi(1, incident.definition.required_units)))
 		for unit_id in incident.assigned_units:
 			if units.has(unit_id):
 				var scene_unit: Unit = units[unit_id]
@@ -1159,3 +1175,30 @@ func _nearest_dispatchable_incident(unit: Unit) -> Incident:
 			best_distance = distance
 			best = incident
 	return best
+
+## A phone order actually assigns available vehicles. Restrict explicit orders to
+## the named service(s); a generic "send units" requests the recommended team.
+func _dispatch_from_dialogue(incident: Incident, response: String) -> String:
+	if not (response.begins_with("dispatch ") or response.begins_with("send ") or response.contains(" and send units") or response.contains(" and send an ambulance")):
+		return ""
+	var requested: Array[String] = []
+	if response.contains("police") or response.contains("patrol"):
+		requested.append("police")
+	if response.contains("fire") or response.contains("engine"):
+		requested.append("fire")
+	if response.contains("ambulance") or response.contains("medic"):
+		requested.append("ambulance")
+	var candidates := available_units_for(incident.id)
+	var selected: Array[int] = []
+	for unit_id in candidates:
+		var unit: Unit = units.get(unit_id)
+		if unit != null and (requested.is_empty() or requested.has(unit.service)):
+			selected.append(unit_id)
+	if selected.is_empty():
+		if not incident.assigned_units.is_empty():
+			return "DISPATCH: Response already assigned; check the map for status."
+		return "DISPATCH: No matching vehicle available. Assign a unit manually."
+	var before := incident.assigned_units.size()
+	if dispatch_units(incident.id, selected):
+		return "DISPATCH: %d additional vehicle(s) assigned. Live routes on map." % (incident.assigned_units.size() - before)
+	return "DISPATCH: Unable to route the selected vehicles. Try another unit."

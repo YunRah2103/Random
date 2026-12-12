@@ -23,6 +23,7 @@ var unit_at: Callable
 var _drag_unit := -1
 var _drag_world := Vector2.ZERO
 var _drag_start_world := Vector2.ZERO
+var _drag_preview: Line2D
 
 const MIN_ZOOM := 0.02
 const MAX_ZOOM := 8.0
@@ -187,7 +188,7 @@ func handle_input(event: InputEvent) -> bool:
 			if _mouse_moved:
 				if _drag_unit >= 0:
 					_drag_world = screen_to_world(motion.position)
-					queue_redraw()
+					_update_drag_preview()
 				else:
 					pan(motion.relative)
 			handled = true
@@ -224,7 +225,7 @@ func _handle_mouse_button(button: InputEventMouseButton) -> bool:
 			if was_dragging and _mouse_moved and _drag_unit >= 0:
 				unit_dropped.emit(_drag_unit, screen_to_world(button.position))
 			_drag_unit = -1
-			queue_redraw()
+			_update_drag_preview()
 			if was_dragging and not _mouse_moved and button.button_index == MOUSE_BUTTON_LEFT:
 				tapped.emit(screen_to_world(button.position))
 			return was_dragging
@@ -261,7 +262,7 @@ func _handle_screen_touch(touch: InputEventScreenTouch) -> bool:
 			_drag_unit = -1
 			for index in _touches:
 				_touch_moved[index] = true
-			queue_redraw()
+			_update_drag_preview()
 	else:
 		var start: Dictionary = _touch_start.get(touch.index, {})
 		var moved: bool = _touch_moved.get(touch.index, true)
@@ -272,7 +273,7 @@ func _handle_screen_touch(touch: InputEventScreenTouch) -> bool:
 			if moved and _drag_unit >= 0:
 				unit_dropped.emit(_drag_unit, screen_to_world(touch.position))
 			_drag_unit = -1
-			queue_redraw()
+			_update_drag_preview()
 		if not start.is_empty() and not moved and _touches.is_empty():
 			var duration := float(Time.get_ticks_msec() - int(start["time"])) / 1000.0
 			var start_pos: Vector2 = start["position"]
@@ -297,7 +298,7 @@ func _handle_screen_drag(drag: InputEventScreenDrag) -> bool:
 	if indices.size() < 2:
 		if _drag_unit >= 0:
 			_drag_world = screen_to_world(drag.position)
-			queue_redraw()
+			_update_drag_preview()
 		elif bool(_touch_moved.get(drag.index, false)):
 			pan(drag.relative)
 		return true
@@ -339,7 +340,16 @@ func _clamp_axis(offset: float, start: float, length: float, viewport: float) ->
 		return (viewport - scaled_length) * 0.5 - start * _zoom
 	return clampf(offset, viewport - (start + length) * _zoom, -start * _zoom)
 
-func _draw() -> void:
-	if _drag_unit >= 0:
-		draw_line(_drag_start_world, _drag_world, Color(0.65, 0.93, 1.0, 0.9), 2.0 / _zoom, true)
-		draw_arc(_drag_world, 12.0 / _zoom, 0.0, TAU, 24, Color(0.65, 0.93, 1.0), 1.5 / _zoom, true)
+func _ready() -> void:
+	_drag_preview = Line2D.new()
+	_drag_preview.z_index = 100
+	_drag_preview.default_color = Color(0.65, 0.93, 1.0, 0.95)
+	_drag_preview.antialiased = true
+	add_child(_drag_preview)
+
+func _update_drag_preview() -> void:
+	if _drag_preview == null:
+		return
+	_drag_preview.visible = _drag_unit >= 0 and not _drag_start_world.is_equal_approx(_drag_world)
+	_drag_preview.width = 2.0 / maxf(_zoom, 0.001)
+	_drag_preview.points = PackedVector2Array([_drag_start_world, _drag_world])

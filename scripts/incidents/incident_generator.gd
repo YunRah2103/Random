@@ -11,6 +11,7 @@ var catalog: Dictionary = {}
 var rng: RandomNumberGenerator
 
 var _next_id: int = 0
+var _recent_ids: Array[String] = []
 
 
 func _init(p_catalog: Dictionary, p_rng: RandomNumberGenerator) -> void:
@@ -73,8 +74,15 @@ func generate(city: CityMapData, hour: int = -1) -> Incident:
 	if spawn_hour < 0:
 		spawn_hour = rng.randi_range(0, 23)
 	var definition := pick_definition(spawn_hour)
+	for attempt in range(5):
+		if definition == null or not _recent_ids.has(definition.id):
+			break
+		definition = pick_definition(spawn_hour)
 	if definition == null:
 		return null
+	_recent_ids.append(definition.id)
+	if _recent_ids.size() > 5:
+		_recent_ids.pop_front()
 	var incident := Incident.new(definition, _next_id, _roll_severity())
 	_next_id += 1
 	if city != null:

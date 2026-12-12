@@ -258,3 +258,25 @@ func test_snapshot_round_trip() -> String:
 	if other.next_incident_id <= incident.id:
 		return "next incident id was not advanced past the restored calls"
 	return ""
+
+
+func test_dialogue_dispatch_is_real() -> String:
+	var sim := _make_sim(21)
+	var definition := IncidentDefinition.from_dict("test_call", {"title": "Medical call", "kind": "medical", "services": ["ambulance"], "required_units": 1})
+	var incident := Incident.new(definition, 999, 1)
+	incident.position = sim.stations[2].position
+	incident.dialogue = CallDialogue.new({"start": {"text": "Help", "choices": [{"text": "Dispatch an ambulance", "next": "done", "set": {"ambulance_dispatched": true}}]}, "done": {"text": "Thank you", "choices": []}})
+	incident.dialogue.start()
+	sim.incidents[incident.id] = incident
+	var node := sim.answer_call(incident.id, 0)
+	if not node.has("dispatch_status") or incident.assigned_units.size() != 1:
+		return "dispatch dialogue must assign a real vehicle"
+	var unit: Unit = sim.units[incident.assigned_units[0]]
+	if unit.service != "ambulance" or unit.state != Unit.STATE_EN_ROUTE or unit.target_incident_id != incident.id:
+		return "dialogue dispatch must route the correct service"
+	return ""
+
+func test_setup_does_not_duplicate_fleet() -> String:
+	var sim := _make_sim(22)
+	sim.setup(CityMapData.generate_synthetic(5, Vector2(900, 700)), "normal", 22)
+	return "" if sim.units.size() == 12 and sim.incidents.is_empty() else "starting a new game must not duplicate the fleet"

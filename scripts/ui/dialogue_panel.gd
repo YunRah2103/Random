@@ -173,3 +173,6 @@ func finish_call(text: String) -> void:
 func _scroll_to_latest() -> void:
 	if _call_scroll != null:
 		_call_scroll.scroll_vertical = int(_call_scroll.get_v_scroll_bar().max_value)
+
+func record_system(text: String) -> void:
+	_transcript += text + "\n\n"
