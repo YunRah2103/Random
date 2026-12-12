@@ -353,7 +353,10 @@ func available_units_for(incident_id: int) -> Array:
 	# The list never encodes the answer key: every nearby available unit is
 	# offered, whatever its service. The player judges from the call what to
 	# send, and a wrong service really costs shift time (see dispatch_units).
-	return dispatch.nearest_units(incident.position, 6)
+	# It must not be truncated to a handful, though: with twelve units in the
+	# city the six nearest can all be the wrong service, leaving a player with
+	# a police call unable to send any police unit at all.
+	return dispatch.nearest_units(incident.position, maxi(6, units.size()))
 
 
 ## Counts units of each service that are actually on scene for this incident.

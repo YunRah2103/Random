@@ -395,6 +395,18 @@ func notify_action(action_id: String) -> void:
 		next_step()
 
 
+## A call can close before the player finishes the step it was teaching: the
+## scene stabilises on its own, it fails, or it was a false alarm. Without this
+## the tutorial would wait forever for a dispatch or tactical action on a call
+## that no longer exists. Selection is left alone - another call can fulfil it.
+func notify_call_closed() -> void:
+	if not _active:
+		return
+	var action := str(current_step().get("action", ""))
+	if action == "dispatch_unit" or action == "tactical_action":
+		next_step()
+
+
 func _apply_meta() -> void:
 	if _meta_label == null:
 		return

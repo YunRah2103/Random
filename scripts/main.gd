@@ -564,6 +564,9 @@ func _on_incident_closed(incident: Incident, report: Dictionary) -> void:
 		_dialogue_panel.visible = false
 		if _tutorial != null:
 			_tutorial.set_suspended(false)
+			# The guided call is gone: do not leave the tutorial waiting for a
+			# dispatch or tactical action that can no longer happen.
+			_tutorial.notify_call_closed()
 	_refresh_incidents()
 	_refresh_units()
 	_refresh_shift_goal()

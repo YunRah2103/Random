@@ -36,6 +36,29 @@ func test_time_advances_and_incidents_spawn() -> String:
 	return ""
 
 
+## The dispatch list must offer the whole available fleet, not only the six
+## nearest units: otherwise a call can be unstaffable when the nearby units are
+## all the wrong service.
+func test_available_units_never_hide_a_service() -> String:
+	var sim := _make_sim()
+	for i in 40:
+		sim.tick(1.0)
+	if sim.incidents.is_empty():
+		return "no incident to check"
+	var incident: Incident = sim.incidents.values()[0]
+	incident.location_known = true
+	var offered := sim.available_units_for(incident.id)
+	if offered.is_empty():
+		return "no units offered"
+	var offered_ids := {}
+	for id in offered:
+		offered_ids[int(id)] = true
+	for unit in sim.units.values():
+		if unit.is_available() and not offered_ids.has(unit.id):
+			return "available unit %d (%s) was hidden from the dispatch list" % [unit.id, unit.service]
+	return ""
+
+
 func test_dispatch_moves_a_unit_to_the_scene() -> String:
 	var sim := _make_sim()
 	for i in 40:
@@ -317,14 +340,21 @@ func test_dispatch_list_does_not_encode_the_answer() -> String:
 	var ids: Array = sim.available_units_for(incident.id)
 	if ids.is_empty():
 		return "no units were offered"
-	if ids.size() > 6:
-		return "the dispatch list should stay a short, readable list, got %d" % ids.size()
+	# The list is every available unit, not a truncated nearest-N list: with
+	# twelve units the six nearest can all be the wrong service, which would
+	# leave a call unstaffable.
+	var available := 0
+	for unit in sim.units.values():
+		if unit.is_available():
+			available += 1
+	if ids.size() != available:
+		return "the dispatch list must offer every available unit, got %d of %d" % [ids.size(), available]
 	var services := {}
 	for unit_id in ids:
 		if sim.units.has(unit_id):
 			services[sim.units[unit_id].service] = true
-	# Only four units exist per service, so a six-row list must span services
-	# unless it is still filtered by the hidden answer key.
+	# Only four units exist per service, so a full-fleet list must span
+	# services unless it is still filtered by the hidden answer key.
 	if services.size() < 2:
 		return "dispatch list only offers %s - it still encodes the answer" % str(services.keys())
 	return ""

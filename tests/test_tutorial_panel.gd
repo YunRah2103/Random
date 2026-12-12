@@ -334,6 +334,39 @@ func test_action_focus_contract() -> String:
 	return result
 
 
+## A call can close before the player finishes its gated step. The tutorial must
+## not stay stuck on an action that no longer exists, but selecting another call
+## is still possible, so a select_call step must not be skipped.
+func test_call_closed_advances_call_bound_steps() -> String:
+	_remove_save()
+	var panel := _spawn()
+	var steps: Array[Dictionary] = [
+		{"title": "Dispatch", "text": "Send a team", "hint": "dispatch", "action": "dispatch_unit"},
+		{"title": "Act", "text": "Work the scene", "hint": "tactical", "action": "tactical_action"},
+		{"title": "Select", "text": "Pick a call", "hint": "calls", "action": "select_call"},
+		{"title": "Done", "text": "Next", "hint": "next"},
+	]
+	panel.start(steps)
+	var result := ""
+	panel.notify_call_closed()
+	if panel.current_index() != 1:
+		result = "a closed call should advance the dispatch step, index %d" % panel.current_index()
+	panel.notify_call_closed()
+	if result.is_empty() and panel.current_index() != 2:
+		result = "a closed call should advance the tactical step, index %d" % panel.current_index()
+	panel.notify_call_closed()
+	if result.is_empty() and panel.current_index() != 2:
+		result = "a closed call must not skip the select-call step"
+	# An informational step is not advanced by a closing call either.
+	panel.notify_action("select_call")
+	panel.notify_call_closed()
+	if result.is_empty() and panel.current_index() != 3:
+		result = "a closed call should not advance a non-call step"
+	_despawn(panel)
+	_remove_save()
+	return result
+
+
 # --- Helpers ----------------------------------------------------------------
 
 

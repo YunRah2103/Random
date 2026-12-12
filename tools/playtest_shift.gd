@@ -168,28 +168,52 @@ func _sample_stats(sim, stats: Dictionary) -> void:
 
 
 ## Waits for a call that has not been worked yet, or ticks time until one arrives.
-## Picks the most urgent first (severity, then danger) like the Calls list and
-## records queue pressure in `stats` for the shift metrics.
+## Prefers the most urgent call the station can actually staff right now - a
+## player triages by both severity and whether a free unit exists - and records
+## queue pressure in `stats` for the shift metrics.
 func _next_call(shell: Control, handled: Dictionary, stats: Dictionary = {}) -> Incident:
 	var sim = shell._simulation
 	for i in 1200:
 		_sample_stats(sim, stats)
 		var best: Incident = null
+		var best_ready := false
 		for incident in sim.incidents.values():
 			if handled.has(incident.id):
 				continue
+			var ready := _can_staff(sim, incident)
+			var more_urgent := false
 			if best == null:
-				best = incident
-				continue
-			if incident.severity > best.severity:
-				best = incident
+				more_urgent = true
+			elif ready != best_ready:
+				more_urgent = ready
+			elif incident.severity > best.severity:
+				more_urgent = true
 			elif incident.severity == best.severity and incident.danger > best.danger:
+				more_urgent = true
+			if more_urgent:
 				best = incident
+				best_ready = ready
 		if best != null:
 			return best
 		sim.tick(1.0)
 		await process_frame
 	return null
+
+
+## True when a free unit exists for every service the call needs and there are
+## enough free units in total for its required team.
+func _can_staff(sim, incident: Incident) -> bool:
+	var free := {}
+	for unit in sim.units.values():
+		if unit.is_available():
+			free[unit.service] = int(free.get(unit.service, 0)) + 1
+	var total := 0
+	for service in incident.definition.services:
+		var count := int(free.get(service, 0))
+		if count <= 0:
+			return false
+		total += count
+	return total >= int(incident.definition.required_units)
 
 
 ## One complete call: select, dialogue, dispatch, arrival, tactical resolution.
@@ -203,30 +227,45 @@ func _work_call(shell: Control, incident: Incident, label: String, shot_dispatch
 	var row: Button = shell._incident_panel._row_buttons.get(incident_id)
 	# The list refreshes on the UI cadence; wait for the new call to appear.
 	for i in 180:
-		if row != null:
+		if is_instance_valid(row):
 			break
 		await process_frame
 		row = shell._incident_panel._row_buttons.get(incident_id)
-	if row == null:
+	if not is_instance_valid(row):
 		_check(false, "%s call row exists for the selected call" % label)
 		return outcome
 	# The calls list is scrollable; bring the row into the viewport first, like
 	# a player would, otherwise the click lands outside the clipped list.
 	_scroll_into_view(row)
 	await _frames(2)
-	await _click(row)
+	# Rows are rebuilt when the queue changes; never click a freed button.
+	row = shell._incident_panel._row_buttons.get(incident_id)
+	if is_instance_valid(row):
+		await _click(row)
 	if shell._selected_incident_id != incident_id:
 		# One retry: the row may have been re-sorted between scroll and tap.
 		row = shell._incident_panel._row_buttons.get(incident_id)
-		if row != null:
+		if is_instance_valid(row):
 			_scroll_into_view(row)
 			await _frames(2)
-			await _click(row)
+			row = shell._incident_panel._row_buttons.get(incident_id)
+			if is_instance_valid(row):
+				await _click(row)
 	_check(shell._selected_incident_id == incident_id, "%s tapping the call row selects it" % label)
+	if not sim.incidents.has(incident_id):
+		outcome["closed"] = true
+		return outcome
 
 	# Calls do not open automatically: ANSWER is the explicit action, exactly
 	# like the phone command bar.
 	if not shell._dialogue_panel.visible:
+		if shell._answer_button == null or shell._answer_button.disabled:
+			print("  ANSWER blocked: selected=%d button=%s disabled=%s text=%s" % [
+				shell._selected_incident_id,
+				str(shell._answer_button != null),
+				str(shell._answer_button.disabled if shell._answer_button != null else true),
+				str(shell._answer_button.text if shell._answer_button != null else ""),
+			])
 		await _click(shell._answer_button)
 	_check(shell._dialogue_panel.visible, "%s ANSWER opens the caller dialogue" % label)
 
@@ -240,10 +279,12 @@ func _work_call(shell: Control, incident: Incident, label: String, shot_dispatch
 		guard += 1
 	_check(not shell._dialogue_panel.visible, "%s caller dialogue completes" % label)
 
-	# Dispatch: wait for the station to have a free unit, then tick + send.
+	# Dispatch: wait briefly for a free unit, then tick + send. A player does
+	# not stand still for an hour - if the station is empty the call is left
+	# for later and another call is worked instead.
 	await _focus_tab(shell, shell._dispatch_panel)
 	var available := 0
-	for i in 400:
+	for i in 45:
 		available = shell._dispatch_panel._available.size()
 		if available > 0:
 			break
@@ -251,9 +292,10 @@ func _work_call(shell: Control, incident: Incident, label: String, shot_dispatch
 		sim.tick(1.0)
 		await process_frame
 	if available <= 0:
-		print("  no unit available for call %d; skipping" % incident_id)
+		print("  no unit available for call %d; leaving it for later" % incident_id)
 		return outcome
-	# The player ticks units one by one; there is no auto-team button.
+	# The player ticks units one by one; there is no auto-team button. Tick
+	# enough units for the call's required team, one per needed service first.
 	var covered := {}
 	for unit_id in incident.assigned_units:
 		if sim.units.has(unit_id):
@@ -273,14 +315,19 @@ func _work_call(shell: Control, incident: Incident, label: String, shot_dispatch
 	# A unit may be taken by another call between the refresh and the tap. The
 	# game warns and keeps the call open; wait for a free unit and retry.
 	var attempts := 0
-	while incident.assigned_units.is_empty() and attempts < 8:
+	while incident.assigned_units.is_empty() and attempts < 2 and sim.incidents.has(incident_id):
 		attempts += 1
-		for i in 90:
+		for i in 30:
 			_sample_stats(sim, stats)
 			sim.tick(1.0)
 		await _frames(2)
 		await _tick_team(shell, incident, covered)
 		await _click(shell._dispatch_panel._dispatch_button)
+	if not sim.incidents.has(incident_id):
+		# The call closed while the team was being assembled; the dispatch
+		# button correctly disables for a closed call.
+		outcome["closed"] = true
+		return outcome
 	_check(not incident.assigned_units.is_empty(), "%s DISPATCH assigns units" % label)
 	outcome["saw_dispatch"] = true
 	if shot_dispatch:
@@ -322,6 +369,14 @@ func _work_call(shell: Control, incident: Incident, label: String, shot_dispatch
 		_sample_stats(sim, stats)
 		sim.tick(1.0)
 	_check(first_action != null or not sim.incidents.has(incident_id), "%s a tactical action unlocks on arrival" % label)
+	if first_action == null and sim.incidents.has(incident_id):
+		var stuck: Incident = sim.incidents[incident_id]
+		var reasons: Array[String] = []
+		for action_row in shell._tactical_panel._actions:
+			reasons.append("%s:%s" % [str(action_row.get("id", "")), str(action_row.get("reason", ""))])
+		print("  no action for call %d: stage=%s on_scene=%s actions=%s assigned=%s" % [
+			incident_id, stuck.stage, str(sim.services_on_scene(stuck)), str(reasons), str(stuck.assigned_units)
+		])
 	outcome["saw_tactical"] = first_action != null
 	if shot_tactical:
 		await _save("tactical_%s" % label)
@@ -343,7 +398,9 @@ func _work_call(shell: Control, incident: Incident, label: String, shot_dispatch
 	outcome["closed"] = not sim.incidents.has(incident_id)
 	if outcome["closed"]:
 		var detail: String = shell._tactical_panel._result_detail.text
-		outcome["resolved"] = detail.contains("Reward")
+		# The end-of-shift summary can replace the call report; both are a
+		# successful close from the player's point of view.
+		outcome["resolved"] = detail.contains("Reward") or detail.contains("resolved")
 		print("  call %d closed (%s): %s" % [incident_id, "resolved" if outcome["resolved"] else "failed", detail])
 	else:
 		print("  call %d did not close inside the action guard" % incident_id)
@@ -367,31 +424,54 @@ func _boot(size: Vector2i) -> Control:
 	return shell
 
 
-## Ticks one available unit per service the call still needs, exactly like a
-## player reading the call. Falls back to the nearest unit when nothing matches.
-## Returns the ids that were ticked.
+## Ticks units like a player assembling a team: first one per needed service,
+## then extra units until the call's required team size is covered. Re-reads
+## the checkbox list before every tap because the panel refreshes, and only
+## counts a unit once the checkbox really reports as selected.
 func _tick_team(shell: Control, incident: Incident, covered: Dictionary) -> Array[int]:
 	var ids: Array[int] = []
-	for row in shell._dispatch_panel._available:
-		var service := str(row.get("service", ""))
-		if covered.has(service) or not incident.definition.services.has(service):
+	var needed: Array = incident.definition.services
+	var required := maxi(needed.size(), int(incident.definition.required_units))
+	for service in needed:
+		if covered.has(service):
 			continue
-		var id := int(row.get("id", 0))
-		var box: CheckBox = shell._dispatch_panel._checkboxes.get(id)
-		if box != null:
-			await _click(box)
+		var id := await _tick_one_unit(shell, [service])
+		if id > 0:
 			ids.append(id)
 			covered[service] = true
-	if ids.is_empty():
-		for row in shell._dispatch_panel._available:
-			var id := int(row.get("id", 0))
-			var box: CheckBox = shell._dispatch_panel._checkboxes.get(id)
-			if box != null:
-				await _click(box)
-				ids.append(id)
-				covered[str(row.get("service", ""))] = true
-				break
+	var assigned := incident.assigned_units.size() + ids.size()
+	while assigned < required:
+		var id := await _tick_one_unit(shell, needed)
+		if id <= 0:
+			break
+		ids.append(id)
+		assigned += 1
 	return ids
+
+
+## Taps the first free unit of one of `services` and verifies it stayed ticked.
+func _tick_one_unit(shell: Control, services: Array) -> int:
+	for attempt in 3:
+		for row in shell._dispatch_panel._available:
+			var service := str(row.get("service", ""))
+			if not services.has(service):
+				continue
+			var id := int(row.get("id", 0))
+			if shell._dispatch_panel.selected_unit_ids().has(id):
+				return id
+			var box: CheckBox = shell._dispatch_panel._checkboxes.get(id)
+			if box == null or not is_instance_valid(box) or not box.is_visible_in_tree():
+				continue
+			_scroll_into_view(box)
+			await _frames(1)
+			box = shell._dispatch_panel._checkboxes.get(id)
+			if box == null or not is_instance_valid(box):
+				continue
+			await _click(box)
+			if shell._dispatch_panel.selected_unit_ids().has(id):
+				return id
+		await _frames(2)
+	return -1
 
 
 func _focus_tab(shell: Control, panel: Control) -> void:
