@@ -45,7 +45,9 @@ func _run_portrait() -> void:
 	print("--- phone portrait %dx%d ---" % [PORTRAIT.x, PORTRAIT.y])
 	var shell := await _boot(PORTRAIT)
 	_check(shell._layout_mode == "narrow", "portrait uses the compact panel layout")
-	_check(shell._narrow_tabs != null and shell._narrow_tabs.visible, "portrait tray is visible")
+	_check(shell._narrow_tabs != null and not shell._narrow_tabs.visible, "portrait starts with the queue drawer closed (minimal HUD)")
+	await _ensure_drawer(shell)
+	_check(shell._narrow_tabs.visible, "the QUEUE button opens the tray drawer")
 	_check(shell._narrow_tabs.offset_top < 0.0, "portrait tray is docked at the bottom")
 	_check(shell._touch_controls.is_compact(), "portrait touch cluster uses the compact grid")
 	_assert_no_tray_overlap(shell, "portrait")
@@ -84,17 +86,36 @@ func _run_portrait() -> void:
 	var calls_title: String = shell._narrow_tabs.get_tab_title(shell._narrow_tabs.get_tab_idx_from_control(shell._incident_panel))
 	_check(calls_title.begins_with("Calls ("), "Calls tab shows the pending call count, got '%s'" % calls_title)
 	await _frames(2)
-	_check(shell._incident_layer.incidents().size() >= 1, "incoming call is drawn on the map")
 
-	# Touch the incident marker on the map (real InputEventScreenTouch).
+	# Calls no longer open automatically: ANSWER is the explicit action.
+	var opened := await _open_call(shell, incident)
+	_check(opened, "ANSWER opens the caller dialogue")
+	_check(not incident.nature_known, "the nature stays hidden before the player investigates")
+	_check(shell._team_button.disabled == not incident.location_known, "SEND TEAM follows the known location, not the hidden nature")
+	if not incident.location_known:
+		await _tap_choice(incident, "intake", "location")
+	_check(incident.location_known, "the address is collected from the caller")
+	await _frames(2)
+	_check(shell._incident_layer.incidents().size() >= 1, "the call is drawn once its location is known")
+
+	# Minimise through the real button, clear the selection and prove the map
+	# marker selects again (real InputEventScreenTouch).
+	var minimise := _find_button(shell._dialogue_panel, "MINIMISE")
+	_check(minimise != null, "the call sheet offers MINIMISE")
+	if minimise != null:
+		await _click(minimise)
+	_check(not shell._dialogue_panel.visible, "MINIMISE closes the call sheet but keeps the call")
+	shell._selected_incident_id = -1
+	shell._incident_panel.select(-1)
+	shell._incident_layer.set_selected(-1)
 	await _select_incident_on_map(shell, incident)
 	_check(shell._selected_incident_id == incident.id, "touching the map marker selects the call")
 	await _frames(2)
 	_check(shell._incident_layer.selected_id() == incident.id, "selected call is highlighted on the map")
 	_check(str(tutorial.current_step().get("action", "")) != "select_call", "tutorial advances after the real select action")
-	_check(shell._dialogue_panel.visible, "the caller dialogue opens")
 
 	# Back navigation closes the dialogue without losing the call.
+	await _open_call(shell, incident)
 	var cancel := InputEventKey.new()
 	cancel.keycode = KEY_ESCAPE
 	cancel.physical_keycode = KEY_ESCAPE
@@ -104,16 +125,13 @@ func _run_portrait() -> void:
 	_check(not shell._dialogue_panel.visible, "ui_cancel closes the caller dialogue")
 
 	# Re-open the call, answer every dialogue node by tapping choices.
-	await _select_incident_on_map(shell, incident)
-	var guard := 0
-	while shell._dialogue_panel.visible and guard < 10:
-		var choice := _first_button(shell._dialogue_panel._choices_box)
-		if choice == null:
-			break
-		await _click(choice)
-		guard += 1
+	await _open_call(shell, incident)
+	var guard := await _work_dialogue(shell)
+	_check(guard > 0, "the intake and dialogue choices were driven by real taps")
 	_check(not shell._dialogue_panel.visible, "dialogue can be completed by tapping choices")
+	_check(incident.nature_known, "the nature is known after investigating")
 
+	await _ensure_drawer(shell)
 	shell._narrow_tabs.current_tab = shell._dispatch_panel.get_index()
 	await _frames(4)
 	var boxes: Dictionary = shell._dispatch_panel._checkboxes
@@ -306,7 +324,9 @@ func _run_landscape() -> void:
 	print("--- phone landscape %dx%d ---" % [LANDSCAPE.x, LANDSCAPE.y])
 	var shell := await _boot(LANDSCAPE)
 	_check(shell._layout_mode == "medium", "landscape uses the medium panel layout")
-	_check(shell._narrow_tabs != null and shell._narrow_tabs.visible, "landscape tray is visible")
+	_check(shell._narrow_tabs != null and not shell._narrow_tabs.visible, "landscape starts with the queue drawer closed")
+	await _ensure_drawer(shell)
+	_check(shell._narrow_tabs.visible, "landscape QUEUE button opens the drawer")
 	_check(shell._narrow_tabs.offset_left < 0.0, "landscape tray is docked on the right")
 	_check(shell._touch_controls.is_compact(), "landscape touch cluster uses the compact grid")
 	_assert_no_tray_overlap(shell, "landscape")
@@ -329,15 +349,13 @@ func _run_landscape() -> void:
 	if row != null:
 		await _click(row)
 	_check(shell._selected_incident_id == incident.id, "landscape call row selects the call")
-	var guard := 0
-	while shell._dialogue_panel.visible and guard < 10:
-		var choice := _first_button(shell._dialogue_panel._choices_box)
-		if choice == null:
-			break
-		await _click(choice)
-		guard += 1
+	var opened := await _open_call(shell, incident)
+	_check(opened, "landscape ANSWER opens the dialogue")
+	var guard := await _work_dialogue(shell)
+	_check(guard > 0, "landscape intake choices respond to taps")
 	_check(not shell._dialogue_panel.visible, "landscape dialogue completes by tapping")
 
+	await _ensure_drawer(shell)
 	shell._narrow_tabs.current_tab = shell._dispatch_panel.get_index()
 	await _frames(4)
 	_check(shell._dispatch_panel._available.size() > 0, "landscape dispatch lists units")
@@ -438,13 +456,10 @@ func _run_desktop() -> void:
 	if row != null:
 		await _click(row)
 	_check(shell._selected_incident_id == incident.id, "desktop call row selects the call")
-	var guard := 0
-	while shell._dialogue_panel.visible and guard < 10:
-		var choice := _first_button(shell._dialogue_panel._choices_box)
-		if choice == null:
-			break
-		await _click(choice)
-		guard += 1
+	var opened := await _open_call(shell, incident)
+	_check(opened, "desktop ANSWER opens the dialogue")
+	var guard := await _work_dialogue(shell)
+	_check(guard > 0, "desktop intake choices respond to the mouse")
 	_check(not shell._dialogue_panel.visible, "desktop dialogue completes with the mouse")
 
 	var boxes: Dictionary = shell._dispatch_panel._checkboxes
@@ -536,11 +551,14 @@ func _wait_for_call(shell: Control) -> Incident:
 
 
 ## Taps the incident marker through a real touch event after centring it.
+## MapCamera.world_to_screen is local to the CityView control, so the view's
+## global offset is added before pushing a viewport-space touch.
 func _select_incident_on_map(shell: Control, incident: Incident) -> void:
 	var camera: MapCamera = shell._city_view.camera
 	camera.centre_on(incident.position)
 	await _frames(2)
-	await _touch_tap(camera.world_to_screen(incident.position))
+	var point: Vector2 = shell._city_view.get_global_rect().position + camera.world_to_screen(incident.position)
+	await _touch_tap(point)
 
 
 func _tick_until_arrival(shell: Control, incident_id: int, unit_id: int) -> bool:
@@ -650,6 +668,101 @@ func _touch_drag(from: Vector2, to: Vector2) -> void:
 		await process_frame
 	_touch(to, false)
 	await _frames(3)
+
+
+## The tray is an optional drawer in V0.5+: open it through its real button.
+func _ensure_drawer(shell: Control) -> void:
+	if shell._narrow_tabs == null or shell._narrow_tabs.visible:
+		return
+	if shell._drawer_button == null or not shell._drawer_button.is_visible_in_tree():
+		return
+	await _click(shell._drawer_button)
+	await _frames(3)
+
+
+## Selects a call in the list and opens its sheet with ANSWER.
+func _open_call(shell: Control, incident: Incident) -> bool:
+	await _ensure_drawer(shell)
+	if shell._narrow_tabs != null and shell._narrow_tabs.visible:
+		shell._narrow_tabs.current_tab = shell._incident_panel.get_index()
+	await _frames(2)
+	var row: Button = shell._incident_panel._row_buttons.get(incident.id)
+	if row == null:
+		shell._refresh_incidents()
+		await _frames(2)
+		row = shell._incident_panel._row_buttons.get(incident.id)
+	if row == null:
+		return false
+	await _click(row)
+	if shell._selected_incident_id != incident.id:
+		return false
+	if shell._answer_button != null and not shell._answer_button.disabled:
+		await _click(shell._answer_button)
+	return shell._dialogue_panel.visible
+
+
+## Taps every offered choice until the call sheet finishes.
+func _work_dialogue(shell: Control, guard_limit: int = 24) -> int:
+	var guard := 0
+	while shell._dialogue_panel.visible and guard < guard_limit:
+		var choice := _first_button(shell._dialogue_panel._choices_box)
+		if choice == null:
+			break
+		# The transcript auto-scrolls to the bottom; a choice above the fold
+		# must be brought back into view before a real tap can land on it.
+		_scroll_into_view(choice)
+		await _frames(1)
+		if choice.text == "BACK TO MAP":
+			print("  DEBUG back rect=", choice.get_global_rect(), " visible=", choice.is_visible_in_tree(),
+				" panel=", shell._dialogue_panel.get_global_rect(), " modal=", shell._dialogue_panel.visible)
+		await _click(choice)
+		if choice.text == "BACK TO MAP":
+			print("  DEBUG after back click: panel visible=", shell._dialogue_panel.visible)
+		guard += 1
+	if shell._dialogue_panel.visible:
+		var texts: Array[String] = []
+		for child in shell._dialogue_panel._choices_box.get_children():
+			if child is Button:
+				texts.append((child as Button).text)
+		print("  dialogue still open after %d taps; choices=%s line='%s'" % [
+			guard, str(texts), shell._dialogue_panel._last_line
+		])
+	return guard
+
+
+## Taps the current intake choice matching `key == value` (e.g. intake=location).
+func _tap_choice(incident: Incident, key: String, value: String) -> void:
+	var choices := incident.intake_choices()
+	for index in choices.size():
+		if str(choices[index].get(key, "")) != value:
+			continue
+		var child: Node = _shell._dialogue_panel._choices_box.get_child(index)
+		if child is Button:
+			await _click(child)
+		return
+
+
+## Scrolls the nearest ScrollContainer so `control` is inside its viewport.
+func _scroll_into_view(control: Control) -> void:
+	if control == null:
+		return
+	var parent := control.get_parent()
+	while parent != null and not (parent is ScrollContainer):
+		parent = parent.get_parent()
+	if parent is ScrollContainer:
+		(parent as ScrollContainer).ensure_control_visible(control)
+
+
+func _find_button(parent: Node, text: String) -> Button:
+	if parent == null:
+		return null
+	for child in parent.get_children():
+		if child is Button and (child as Button).text == text:
+			return child
+		var found := _find_button(child, text)
+		if found != null:
+			return found
+	return null
 
 
 func _first_button(parent: Node) -> Button:

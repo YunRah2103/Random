@@ -244,6 +244,7 @@ func _build_ui() -> void:
 	_dialogue_panel.visible = false
 	_dialogue_panel.choice_selected.connect(_on_dialogue_choice)
 	_dialogue_panel.closed.connect(_on_dialogue_closed)
+	_dialogue_panel.dispatch_requested.connect(_on_dialogue_dispatch_requested)
 	add_child(_dialogue_panel)
 
 	_management_panel = ManagementPanel.new()
@@ -395,6 +396,10 @@ func _start_shift(mode: String, difficulty: String) -> void:
 		_menu.queue_free()
 		_menu = null
 	_refresh_command_bar()
+	# First run: the guided tour starts with the shift instead of waiting for
+	# the player to find GUIDE. Replaying it explicitly still uses GUIDE.
+	if _tutorial != null and not TutorialPanel.load_completed():
+		_start_tutorial(false)
 
 
 ## Opens the tutorial, optionally clearing the completed flag so an
@@ -642,10 +647,22 @@ func _on_incident_selected(id: int) -> void:
 
 
 func _show_incident(incident: Incident) -> void:
+	var caller_meta := "CALLER %s  ·  %s" % [incident.caller_label(), incident.address_label().to_upper()]
 	if not incident.nature_known:
-		_dispatch_panel.set_incident({"id": incident.id, "title": incident.public_title()})
-		_dispatch_panel.set_available([])
-		_dispatch_panel.set_status("Answer the call to assess the situation.")
+		_dispatch_panel.set_incident({
+			"id": incident.id,
+			"title": incident.public_title(),
+			"meta": caller_meta,
+		})
+		var early_available: Array[Dictionary] = []
+		for unit_id in _simulation.available_units_for(incident.id):
+			if _simulation.units.has(unit_id):
+				early_available.append(_unit_row(_simulation.units[unit_id], incident.position))
+		_dispatch_panel.set_available(early_available)
+		if not incident.location_known:
+			_dispatch_panel.set_status("Answer the call: no usable location yet.")
+		else:
+			_dispatch_panel.set_status("Nature unknown - send any nearby unit to investigate.")
 		_tactical_panel.set_incident({})
 		_tactical_panel.set_actions([])
 		_refresh_command_bar()
@@ -656,19 +673,12 @@ func _show_incident(incident: Incident) -> void:
 		"severity": incident.severity,
 		"services": incident.definition.services,
 		"stage": incident.stage,
+		"meta": caller_meta,
 	})
 	var available: Array[Dictionary] = []
 	for unit_id in _simulation.available_units_for(incident.id):
 		if _simulation.units.has(unit_id):
-			var unit: Unit = _simulation.units[unit_id]
-			available.append({
-				"id": unit.id,
-				"name": unit.unit_name,
-				"service": unit.service,
-				"crew": "%d/%d" % [unit.crew, unit.crew_max],
-				"fatigue": unit.fatigue,
-				"eta": _travel_eta_minutes(unit, incident.position),
-			})
+			available.append(_unit_row(_simulation.units[unit_id], incident.position))
 	_dispatch_panel.set_available(available)
 	var assigned_parts: Array[String] = []
 	var soonest_eta := -1.0
@@ -710,14 +720,34 @@ func _show_incident(incident: Incident) -> void:
 			_toasts.push("Unit on scene - tactical actions ready", "success", 4.0)
 		if _audio != null:
 			_audio.play("unit_arrived")
-	if scene_total > 0:
-		_tactical_panel.set_status("Units on scene: %d - actions below are live." % scene_total)
+	var useful_scene := 0
+	for service in incident.definition.services:
+		useful_scene += int(on_scene.get(service, 0))
+	var search_note := ""
+	if incident.address_confidence != Incident.ADDRESS_EXACT:
+		search_note = " Address is %s - crews will search on arrival." % incident.address_label()
+	if scene_total > 0 and useful_scene == 0:
+		_tactical_panel.set_status("Wrong service on scene - it cannot work this call." + search_note)
+	elif scene_total > 0:
+		_tactical_panel.set_status("Units on scene: %d - actions below are live." % scene_total + search_note)
 	elif not incident.assigned_units.is_empty():
-		_tactical_panel.set_status("Units en route - actions unlock on arrival.")
+		_tactical_panel.set_status("Units en route - actions unlock on arrival." + search_note)
 	else:
-		_tactical_panel.set_status("Dispatch a unit to unlock tactical actions.")
+		_tactical_panel.set_status("Dispatch a unit to unlock tactical actions." + search_note)
 	_tactical_panel.set_actions(_simulation.tactical_actions_for(incident.id))
 	_refresh_command_bar()
+
+
+## One dispatch checkbox row for a unit, with its ETA to `position`.
+func _unit_row(unit: Unit, position: Vector2) -> Dictionary:
+	return {
+		"id": unit.id,
+		"name": unit.unit_name,
+		"service": unit.service,
+		"crew": "%d/%d" % [unit.crew, unit.crew_max],
+		"fatigue": unit.fatigue,
+		"eta": _travel_eta_minutes(unit, position),
+	}
 
 
 ## Estimated minutes until a unit reaches its incident, or -1 when unknown.
@@ -759,6 +789,8 @@ func _on_unit_selected(id: int) -> void:
 ## the call loop is always one tap away instead of hidden behind a tab.
 func _focus_tray_tab(panel: Control) -> void:
 	if _narrow_tabs == null or panel == null:
+		return
+	if panel.get_parent() != _narrow_tabs:
 		return
 	var index := _narrow_tabs.get_tab_idx_from_control(panel)
 	if index >= 0 and _narrow_tabs.current_tab != index:
@@ -1236,6 +1268,18 @@ func _on_dialogue_choice(index: int) -> void:
 	_refresh_command_bar()
 
 
+## Keep the call open in the background, close the sheet and bring Dispatch
+## forward so units can be sent mid-conversation.
+func _on_dialogue_dispatch_requested() -> void:
+	_dialogue_panel.close_panel()
+	if _narrow_tabs != null and not _drawer_open:
+		_drawer_open = true
+		_apply_layout()
+	if _narrow_tabs != null:
+		_focus_tray_tab(_dispatch_panel)
+	_refresh_hint()
+
+
 func _on_dialogue_closed() -> void:
 	# Keep `_dialogue_incident_id` pointing at this call: the periodic UI
 	# refresh must not re-open a dialogue the player just closed. Selecting
@@ -1249,6 +1293,8 @@ func _is_dialogue_finished(incident_id: int) -> bool:
 	if not _simulation.incidents.has(incident_id):
 		return true
 	var incident: Incident = _simulation.incidents[incident_id]
+	if incident.caller_left:
+		return true
 	return incident.dialogue == null or (incident.nature_known and incident.location_known and incident.dialogue.is_finished())
 
 
@@ -1295,6 +1341,10 @@ func _refresh_incidents() -> void:
 
 func _update_calls_tab_title(count: int) -> void:
 	if _narrow_tabs == null or _incident_panel == null:
+		return
+	# On desktop the Calls panel lives in the left column, not in the phone tray;
+	# asking the TabContainer about a foreign control logs an engine error.
+	if _incident_panel.get_parent() != _narrow_tabs:
 		return
 	var index := _narrow_tabs.get_tab_idx_from_control(_incident_panel)
 	if index < 0:
@@ -1788,18 +1838,26 @@ func _refresh_command_bar() -> void:
 		text = "%s | %s" % [unit.unit_name, "Tap incident to send" if unit.is_available() else unit.state.replace("_", " ")]
 	elif call != null:
 		text = call.public_title() if not call.nature_known else "%s | P%d" % [call.public_title(), call.severity]
-	if call != null and unit == null and call.nature_known:
-		var district := (_simulation.city.district_at(call.position) if _simulation.city != null else "") if call.location_known else "Location unknown"
-		var services: Array[String] = []
-		for service in call.definition.services:
-			services.append(UiTheme.service_short_name(service))
-		text += " | " + "/".join(services) + " | " + district
+	if call != null and unit == null:
+		if call.location_known:
+			text += " | " + call.address_label().to_upper()
+		else:
+			text += " | LOCATION UNKNOWN"
+		if call.nature_known:
+			var district := _simulation.city.district_at(call.position) if _simulation.city != null else ""
+			var services: Array[String] = []
+			for service in call.definition.services:
+				services.append(UiTheme.service_short_name(service))
+			if not district.is_empty():
+				text += " | " + district
+			text += " | " + "/".join(services)
 	_command_label.text = text
 	_drawer_button.text = "HIDE" if _drawer_open else "QUEUE %d" % _simulation.incidents.size()
 	_answer_button.disabled = call == null or _is_dialogue_finished(call.id)
 	_answer_button.text = "RESUME" if call != null and _dialogue_incident_id == call.id else "ANSWER"
-	_team_button.disabled = call == null or not call.location_known or not call.nature_known
-	_team_button.visible = call != null and call.location_known and call.nature_known
+	# Sending units never requires knowing the nature: location is enough.
+	_team_button.disabled = call == null or not call.location_known
+	_team_button.visible = call != null and call.location_known
 	_answer_button.visible = call != null
 	_clear_button.disabled = unit == null
 
@@ -1815,7 +1873,11 @@ func _answer_selected_call() -> void:
 	if incident == null or _is_dialogue_finished(incident.id):
 		return
 	if _dialogue_incident_id != incident.id:
-		_dialogue_panel.begin_call("CALL #%03d" % incident.id)
+		_dialogue_panel.begin_call(
+			"CALL #%03d" % incident.id,
+			incident.caller_label(),
+			incident.voice_profile()
+		)
 	_dialogue_incident_id = incident.id
 	_dialogue_panel.show_call(incident.caller_text(), incident.intake_choices())
 	if _audio != null:

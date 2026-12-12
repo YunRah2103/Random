@@ -1,0 +1,192 @@
+{
+	"_comment": "Curated caller/intake overlays for the most frequently encountered calls. Base scenarios stay in incidents.json; unknown ids are ignored. follow_ups: id, question, reply, optional set flags, danger delta, improve_location, probe (lets a false alarm confess).",
+	"cardiac_arrest": {
+		"caller": {"name": "Panicking bystander", "mood": "panicking"},
+		"intake": {
+			"address_confidence": "approximate",
+			"follow_ups": [
+				{"id": "conscious", "question": "Is the patient conscious?", "reply": "No, he is not responding at all.", "set": {"patient_unresponsive": true}},
+				{"id": "breathing", "question": "Is he breathing normally?", "reply": "Only gasping sounds now and then.", "danger": 1.0},
+				{"id": "what_do_you_see", "question": "What exactly can you see?", "reply": "A man on the ground by the tram stop. Someone is kneeling next to him.", "probe": true}
+			]
+		}
+	},
+	"shoplifting_store": {
+		"caller": {"name": "Shop owner", "mood": "anxious"},
+		"intake": {
+			"address_confidence": "exact",
+			"follow_ups": [
+				{"id": "direction", "question": "Which way did he go?", "reply": "Out of the door and left down the street. He is still walking.", "set": {"suspect_direction_confirmed": true}},
+				{"id": "armed", "question": "Is he armed?", "reply": "I did not see a weapon, but he is agitated.", "set": {"hazard_confirmed": true}},
+				{"id": "what_do_you_see", "question": "What exactly can you see?", "reply": "He is past the window now, still in view.", "probe": true}
+			]
+		}
+	},
+	"fender_bender": {
+		"caller": {"name": "Shaken driver", "mood": "angry"},
+		"intake": {
+			"address_confidence": "exact",
+			"follow_ups": [
+				{"id": "injured", "question": "Is anyone injured?", "reply": "No one is bleeding, but the other driver is holding his neck.", "set": {"casualties_assessed": true}},
+				{"id": "road_safe", "question": "Are you in a safe place?", "reply": "We are between the lanes. Cars keep passing.", "danger": 1.0},
+				{"id": "what_do_you_see", "question": "What exactly can you see?", "reply": "Two cars, hazard lights on, drivers outside arguing.", "probe": true}
+			]
+		}
+	},
+	"bin_fire_alley": {
+		"caller": {"name": "Alarmed resident", "mood": "anxious"},
+		"intake": {
+			"address_confidence": "approximate",
+			"follow_ups": [
+				{"id": "spreading", "question": "Is the fire spreading?", "reply": "The wooden fence next to it is smoking.", "set": {"hazard_confirmed": true}},
+				{"id": "inside", "question": "Is anyone near the fire?", "reply": "I cannot see anyone in the alley.", "set": {"caller_safe": true}},
+				{"id": "landmark", "question": "Is there a landmark nearby?", "reply": "It is behind the yellow block on the corner.", "improve_location": true}
+			]
+		}
+	},
+	"elderly_fall_bathroom": {
+		"caller": {"name": "Elderly caller", "mood": "injured"},
+		"intake": {
+			"address_confidence": "exact",
+			"follow_ups": [
+				{"id": "pain", "question": "Where does it hurt?", "reply": "My hip. I cannot stand up.", "set": {"casualties_assessed": true}},
+				{"id": "door", "question": "Is the door unlocked?", "reply": "The front door is locked, but I have the key by me.", "set": {"detail_confirmed": true}},
+				{"id": "breathing", "question": "Are you breathing okay?", "reply": "Yes, just frightened.", "set": {"caller_safe": true}}
+			]
+		}
+	},
+	"vandalism_tram_stop": {
+		"caller": {"name": "Worried resident", "mood": "anxious"},
+		"intake": {
+			"address_confidence": "exact",
+			"follow_ups": [
+				{"id": "count", "question": "How many people are involved?", "reply": "Three, maybe four teenagers.", "set": {"crowd_estimate": true}},
+				{"id": "armed", "question": "Are they armed?", "reply": "One has something long. I think it is a bat.", "set": {"hazard_confirmed": true}},
+				{"id": "what_do_you_see", "question": "What exactly can you see?", "reply": "Glass on the ground and they are still there.", "probe": true}
+			]
+		}
+	},
+	"kitchen_fire": {
+		"caller": {"name": "Frightened neighbour", "mood": "panicking"},
+		"intake": {
+			"address_confidence": "exact",
+			"follow_ups": [
+				{"id": "inside", "question": "Is anyone inside?", "reply": "The flat is on the ground floor. I hear coughing.", "set": {"hazard_confirmed": true}},
+				{"id": "smoke", "question": "Can you see smoke?", "reply": "Yes, thick black smoke from the window.", "danger": 1.0},
+				{"id": "what_do_you_see", "question": "What exactly can you see?", "reply": "Flames in the kitchen window, smoke alarm wailing.", "probe": true}
+			]
+		}
+	},
+	"domestic_disturbance": {
+		"caller": {"name": "Neighbour", "mood": "anxious"},
+		"intake": {
+			"address_confidence": "approximate",
+			"follow_ups": [
+				{"id": "weapon", "question": "Did you see a weapon?", "reply": "Something shiny, maybe a knife. He is shouting.", "set": {"weapon_reported": true}},
+				{"id": "voices", "question": "How many people are involved?", "reply": "A man and a woman, and a child is crying.", "set": {"casualties_assessed": true}},
+				{"id": "door", "question": "Can you see the flat door?", "reply": "It is the second door on the first floor.", "improve_location": true}
+			]
+		}
+	},
+	"nosebleed_school": {
+		"caller": {"name": "School secretary", "mood": "calm"},
+		"intake": {
+			"address_confidence": "exact",
+			"follow_ups": [
+				{"id": "pressure", "question": "Are you applying pressure?", "reply": "Yes, with a tissue, but it keeps bleeding.", "set": {"caller_coached": true}},
+				{"id": "dizzy", "question": "Is the boy dizzy or pale?", "reply": "He looks pale and said he feels dizzy.", "set": {"casualties_assessed": true}},
+				{"id": "entry", "question": "Where should the crew enter?", "reply": "Main gate on the north side. We will meet them.", "improve_location": true}
+			]
+		}
+	},
+	"pickpocket_station": {
+		"caller": {"name": "Traveller", "mood": "angry"},
+		"intake": {
+			"address_confidence": "exact",
+			"follow_ups": [
+				{"id": "description", "question": "Can you describe the suspect?", "reply": "Teenager, red hoodie, running for the exit.", "set": {"suspect_direction_confirmed": true}},
+				{"id": "direction", "question": "Which way did they run?", "reply": "Towards the east exit, up the stairs.", "set": {"suspect_direction_confirmed": true}},
+				{"id": "what_do_you_see", "question": "What exactly can you see?", "reply": "I can still see the red hoodie at the top of the stairs.", "probe": true}
+			]
+		}
+	},
+	"armed_mugging": {
+		"caller": {"name": "Shaken witness", "mood": "panicking"},
+		"intake": {
+			"address_confidence": "approximate",
+			"follow_ups": [
+				{"id": "armed", "question": "Is the attacker armed?", "reply": "He had a knife. He ran towards the station.", "set": {"weapon_reported": true, "hazard_confirmed": true}},
+				{"id": "hurt", "question": "Is anyone hurt?", "reply": "The victim is shaking but standing.", "set": {"casualties_assessed": true}},
+				{"id": "direction", "question": "Which way did he go?", "reply": "Under the bridge, then right.", "improve_location": true}
+			]
+		}
+	},
+	"car_breakin_alarm": {
+		"caller": {"name": "Worried resident", "mood": "evasive"},
+		"intake": {
+			"address_confidence": "approximate",
+			"false_alarm_chance": 0.2,
+			"follow_ups": [
+				{"id": "person", "question": "Can you still see the person?", "reply": "He was hunched by the window but I lost sight of him.", "set": {"detail_confirmed": true}},
+				{"id": "what_do_you_see", "question": "What exactly can you see?", "reply": "The alarm is still going. I cannot see anyone now.", "probe": true},
+				{"id": "landmark", "question": "Is there a landmark nearby?", "reply": "Opposite the bakery on the corner.", "improve_location": true}
+			]
+		}
+	},
+	"suspected_stroke": {
+		"caller": {"name": "Concerned wife", "mood": "anxious"},
+		"intake": {
+			"address_confidence": "exact",
+			"follow_ups": [
+				{"id": "onset", "question": "When did the symptoms start?", "reply": "About ten minutes ago, on the bus.", "set": {"symptom_time_confirmed": true}},
+				{"id": "conscious", "question": "Is he conscious?", "reply": "Yes, but he cannot lift his left arm.", "set": {"casualties_assessed": true}},
+				{"id": "bus", "question": "Which bus stop are you at?", "reply": "The stop by the market hall.", "improve_location": true}
+			]
+		}
+	},
+	"diabetic_collapse": {
+		"caller": {"name": "Market vendor", "mood": "anxious"},
+		"intake": {
+			"address_confidence": "approximate",
+			"follow_ups": [
+				{"id": "sugar", "question": "Can you give him something sweet?", "reply": "He is too confused to swallow safely.", "set": {"patient_unresponsive": true}},
+				{"id": "breathing", "question": "Is he breathing?", "reply": "Yes, fast and shallow.", "danger": 1.0},
+				{"id": "landmark", "question": "Is there a landmark nearby?", "reply": "We are under the blue market awning.", "improve_location": true}
+			]
+		}
+	},
+	"pub_fight": {
+		"caller": {"name": "Bouncer", "mood": "angry"},
+		"intake": {
+			"address_confidence": "exact",
+			"follow_ups": [
+				{"id": "weapon", "question": "Is there a weapon?", "reply": "One has a bottle. We are trying to hold them apart.", "set": {"weapon_reported": true}},
+				{"id": "hurt", "question": "Is anyone hurt?", "reply": "One man is bleeding from the head.", "set": {"casualties_assessed": true}},
+				{"id": "what_do_you_see", "question": "What exactly can you see?", "reply": "Two men swinging, a crowd around them.", "probe": true}
+			]
+		}
+	},
+	"burglary_in_progress": {
+		"caller": {"name": "Homeowner", "mood": "evasive"},
+		"intake": {
+			"address_confidence": "exact",
+			"follow_ups": [
+				{"id": "inside", "question": "Are the intruders still inside?", "reply": "I heard glass and footsteps downstairs.", "set": {"hazard_confirmed": true}},
+				{"id": "hidden", "question": "Are you somewhere safe?", "reply": "I locked myself in the bedroom.", "set": {"caller_safe": true}},
+				{"id": "what_do_you_see", "question": "What exactly can you see?", "reply": "Nothing from here. I only hear them.", "probe": true}
+			]
+		}
+	},
+	"suspicious_package_office": {
+		"caller": {"name": "Office manager", "mood": "calm"},
+		"intake": {
+			"address_confidence": "exact",
+			"false_alarm_chance": 0.15,
+			"follow_ups": [
+				{"id": "details", "question": "Why does it look suspicious?", "reply": "Unmarked box, no sender, wires visible at the edge.", "set": {"hazard_confirmed": true}},
+				{"id": "evacuated", "question": "Has the floor been cleared?", "reply": "We moved everyone to the stairwell.", "set": {"evacuation_started": true}},
+				{"id": "what_do_you_see", "question": "What exactly can you see?", "reply": "It is a courier box under the mail desk. Now that I look, it may just be a delivery.", "probe": true}
+			]
+		}
+	}
+}

@@ -34,6 +34,11 @@ var required_units: int = 1
 var base_resolve_minutes: float = 10.0
 var deterioration_rate: float = 1.0
 var dialogue: Dictionary = {}
+## Optional caller persona ({name, mood}) and investigative intake tuning
+## ({address_confidence, false_alarm_chance, follow_ups, opening}). Both are
+## plain dictionaries so the catalog stays data-driven and save-safe.
+var caller: Dictionary = {}
+var intake: Dictionary = {}
 
 
 static func from_dict(incident_id: String, data: Dictionary) -> IncidentDefinition:
@@ -55,6 +60,8 @@ static func from_dict(incident_id: String, data: Dictionary) -> IncidentDefiniti
 	)
 	definition.services = _coerce_services(data.get("services", []), definition.kind)
 	definition.dialogue = _coerce_dialogue(data.get("dialogue", {}), definition.title)
+	definition.caller = _coerce_dict(data.get("caller", {}))
+	definition.intake = _coerce_dict(data.get("intake", {}))
 	return definition
 
 
@@ -83,6 +90,7 @@ static func load_catalog(path: String) -> Dictionary:
 					var entry_data: Dictionary = entry
 					var entry_id := str(key)
 					catalog[entry_id] = from_dict(entry_id, entry_data)
+			_apply_intake_overlay(catalog, path)
 			return catalog
 	for entry in entries:
 		if entry is Dictionary:
@@ -90,7 +98,40 @@ static func load_catalog(path: String) -> Dictionary:
 			var incident_id := str(entry_data.get("id", ""))
 			if not incident_id.is_empty():
 				catalog[incident_id] = from_dict(incident_id, entry_data)
+	_apply_intake_overlay(catalog, path)
 	return catalog
+
+
+## Curated caller/intake overlays live next to the catalog (data/incidents/intake.json)
+## so the 102 base scenarios stay untouched. Unknown ids are ignored.
+static func _apply_intake_overlay(catalog: Dictionary, catalog_path: String) -> void:
+	var overlay_path := catalog_path.get_base_dir().path_join("intake.json")
+	if not FileAccess.file_exists(overlay_path):
+		return
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(overlay_path))
+	if not (parsed is Dictionary):
+		return
+	var overlay: Dictionary = parsed
+	for incident_id in overlay.keys():
+		if not catalog.has(str(incident_id)):
+			continue
+		var definition: IncidentDefinition = catalog[str(incident_id)]
+		var extra: Variant = overlay[incident_id]
+		if not (extra is Dictionary):
+			continue
+		var extra_data: Dictionary = extra
+		if extra_data.get("caller", null) is Dictionary:
+			for key in extra_data["caller"]:
+				definition.caller[key] = extra_data["caller"][key]
+		if extra_data.get("intake", null) is Dictionary:
+			for key in extra_data["intake"]:
+				definition.intake[key] = extra_data["intake"][key]
+
+
+static func _coerce_dict(raw: Variant) -> Dictionary:
+	if raw is Dictionary:
+		return (raw as Dictionary).duplicate(true)
+	return {}
 
 
 func to_dict() -> Dictionary:
@@ -107,6 +148,8 @@ func to_dict() -> Dictionary:
 		"base_resolve_minutes": base_resolve_minutes,
 		"deterioration_rate": deterioration_rate,
 		"dialogue": dialogue.duplicate(true),
+		"caller": caller.duplicate(true),
+		"intake": intake.duplicate(true),
 	}
 
 

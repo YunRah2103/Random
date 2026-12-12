@@ -106,6 +106,12 @@ const CALL_FLAG_EFFECTS := {
 	"risk_flagged": {"danger": 3.0, "progress": 0.0, "label": "Risk not resolved"},
 	"stalling": {"danger": 2.0, "progress": 0.0, "label": "Caller stalling"},
 	"hostage_risk": {"danger": 3.0, "progress": 0.0, "label": "Hostage risk"},
+	"patient_unresponsive": {"danger": 1.0, "progress": 1.0, "label": "Patient unresponsive"},
+	"weapon_reported": {"danger": 2.0, "progress": 0.0, "label": "Weapon reported"},
+	"casualties_assessed": {"danger": 0.0, "progress": 2.0, "label": "Casualties assessed"},
+	"hazard_confirmed": {"danger": -1.0, "progress": 1.0, "label": "Hazard identified"},
+	"caller_safe": {"danger": -2.0, "progress": 0.0, "label": "Caller moved to safety"},
+	"crowd_estimate": {"danger": 0.0, "progress": 1.0, "label": "Crowd size relayed"},
 }
 
 const CALL_FLAG_FAMILIES: Array[Dictionary] = [
@@ -126,6 +132,66 @@ const CALL_FLAG_FAMILIES: Array[Dictionary] = [
 		"danger": 0.0, "progress": 1.0, "label": "Information relayed",
 	},
 ]
+
+## Address certainty. Approximate means units can be sent but must search the
+## area on arrival; unknown means the caller has not given anything usable yet.
+const ADDRESS_EXACT := "exact"
+const ADDRESS_APPROXIMATE := "approximate"
+const ADDRESS_UNKNOWN := "unknown"
+
+## Caller personalities: the label is shown in the call UI, pitch/rate drive the
+## device TTS voice so different callers do not all sound the same.
+const CALLER_MOODS := {
+	"calm": {"label": "Calm caller", "pitch": 1.0, "rate": 1.0},
+	"anxious": {"label": "Anxious caller", "pitch": 1.06, "rate": 1.04},
+	"panicking": {"label": "Panicking caller", "pitch": 1.14, "rate": 1.18},
+	"angry": {"label": "Angry caller", "pitch": 0.94, "rate": 0.97},
+	"injured": {"label": "Injured caller", "pitch": 0.90, "rate": 0.88},
+	"evasive": {"label": "Evasive caller", "pitch": 0.98, "rate": 1.08},
+}
+
+## Persona pools used when a scenario has no curated caller.
+const CALLER_PERSONAS := {
+	"medical": ["Frightened relative", "Concerned bystander", "Elderly neighbour", "Off-duty nurse"],
+	"crime": ["Worried resident", "Shaken witness", "Night-shift worker", "Shop owner"],
+	"collision": ["Shaken driver", "Passer-by", "Bus passenger", "Cyclist"],
+	"fire": ["Alarmed resident", "Building caretaker", "Shop owner", "Neighbour"],
+	"disaster": ["Worried local", "Site worker", "Neighbour", "Commuters nearby"],
+	"protest": ["Concerned commuter", "Shop owner", "Local resident", "Journalist"],
+	"major": ["Frightened witness", "Security guard", "Passer-by", "Building manager"],
+}
+
+## Fallback investigative questions per kind. Curated scenarios override these.
+const INTAKE_FOLLOW_UP_FALLBACK := {
+	"medical": [
+		{"id": "breathing", "question": "Is the patient breathing?", "reply": "I can't tell. They look very pale."},
+		{"id": "what_do_you_see", "question": "What exactly can you see?", "reply": "Someone is lying down and people are standing around.", "probe": true},
+	],
+	"crime": [
+		{"id": "danger_now", "question": "Is anyone in danger right now?", "reply": "I think so. Please be quick."},
+		{"id": "what_do_you_see", "question": "What exactly can you see?", "reply": "It is hard to see clearly from here.", "probe": true},
+	],
+	"collision": [
+		{"id": "injured", "question": "Is anyone injured?", "reply": "People are out of the cars. One person is holding their head."},
+		{"id": "road_safe", "question": "Are you in a safe place?", "reply": "We are on the pavement, but traffic is passing close."},
+	],
+	"fire": [
+		{"id": "inside", "question": "Is anyone still inside?", "reply": "I think someone is upstairs. I can hear shouting."},
+		{"id": "spreading", "question": "Is the fire spreading?", "reply": "There is a lot of smoke and it is getting worse."},
+	],
+	"disaster": [
+		{"id": "trapped", "question": "Is anyone trapped?", "reply": "There is a person under the debris. We cannot move it."},
+		{"id": "area_safe", "question": "Is the area safe to approach?", "reply": "People are keeping back, but it is not safe."},
+	],
+	"protest": [
+		{"id": "hurt", "question": "Is anyone hurt?", "reply": "A few people are shouting. I saw one person fall."},
+		{"id": "crowd", "question": "How large is the crowd?", "reply": "Hundreds of people, and it is growing."},
+	],
+	"major": [
+		{"id": "injured", "question": "Is anyone injured?", "reply": "At least one person is down. I cannot tell how bad."},
+		{"id": "scene_safe", "question": "Is the scene safe?", "reply": "No, everyone is backing away."},
+	],
+}
 
 ## Per-choice caps so a long dialogue cannot trivialise a call.
 const MAX_CALL_DANGER_REDUCTION := 8.0
@@ -164,6 +230,20 @@ var location_known := true
 var nature_known := true
 var caller_intro := ""
 var call_address := ""
+## Investigative intake state (address certainty, caller personality, optional
+## follow-ups, escalation and false-alarm discovery).
+var address_confidence := ADDRESS_EXACT
+var caller_persona := ""
+var caller_mood := "anxious"
+var intake_follow_ups: Array[Dictionary] = []
+var intake_asked: Dictionary = {}
+var intake_delays := 0
+var caller_left := false
+var false_alarm := false
+var false_alarm_suspected := false
+var false_alarm_confessed := false
+var intake_escalation := 0
+var intake_seed := 0
 
 ## Tactical state: performed actions, cooldowns, scenario flags and fire water.
 var flags: Dictionary = {}
@@ -284,11 +364,15 @@ func final_report() -> Dictionary:
 		var speed_bonus := clampf(120.0 - response_minutes, 0.0, 120.0)
 		var raw_score := progress_ratio() * 100.0 + speed_bonus * 0.5 + (MAX_DANGER - danger) * 0.5
 		score = roundi(raw_score * float(severity))
+	var false_call := false_alarm and stage == STAGE_RESOLVED
+	if false_call:
+		score = 0
 	return {
 		"success": success,
 		"score": score,
 		"casualties": casualties,
 		"response_minutes": snappedf(maxf(0.0, response_minutes), 0.1),
+		"false_alarm": false_call,
 	}
 
 
@@ -513,6 +597,18 @@ func to_dict() -> Dictionary:
 		"nature_known": nature_known,
 		"caller_intro": caller_intro,
 		"call_address": call_address,
+		"address_confidence": address_confidence,
+		"caller_persona": caller_persona,
+		"caller_mood": caller_mood,
+		"intake_follow_ups": _follow_ups_to_array(),
+		"intake_asked": intake_asked.duplicate(true),
+		"intake_delays": intake_delays,
+		"caller_left": caller_left,
+		"false_alarm": false_alarm,
+		"false_alarm_suspected": false_alarm_suspected,
+		"false_alarm_confessed": false_alarm_confessed,
+		"intake_escalation": intake_escalation,
+		"intake_seed": intake_seed,
 	}
 
 
@@ -525,6 +621,22 @@ static func from_dict(data: Dictionary, p_definition: IncidentDefinition) -> Inc
 	incident.nature_known = bool(data.get("nature_known", true))
 	incident.caller_intro = str(data.get("caller_intro", ""))
 	incident.call_address = str(data.get("call_address", ""))
+	var confidence := str(data.get("address_confidence", ADDRESS_EXACT))
+	incident.address_confidence = confidence if [ADDRESS_EXACT, ADDRESS_APPROXIMATE, ADDRESS_UNKNOWN].has(confidence) else ADDRESS_EXACT
+	incident.caller_persona = str(data.get("caller_persona", ""))
+	incident.caller_mood = str(data.get("caller_mood", "anxious"))
+	incident.intake_asked = _dict_copy(data.get("intake_asked", {}))
+	incident.intake_delays = maxi(0, int(data.get("intake_delays", 0)))
+	incident.caller_left = bool(data.get("caller_left", false))
+	incident.false_alarm = bool(data.get("false_alarm", false))
+	incident.false_alarm_suspected = bool(data.get("false_alarm_suspected", false))
+	incident.false_alarm_confessed = bool(data.get("false_alarm_confessed", false))
+	incident.intake_escalation = maxi(0, int(data.get("intake_escalation", 0)))
+	incident.intake_seed = int(data.get("intake_seed", 0))
+	incident.intake_follow_ups.clear()
+	for item in data.get("intake_follow_ups", []):
+		if item is Dictionary:
+			incident.intake_follow_ups.append((item as Dictionary).duplicate(true))
 	var position_raw: Variant = data.get("position", [0.0, 0.0])
 	if position_raw is Array and position_raw.size() >= 2:
 		incident.position = Vector2(float(position_raw[0]), float(position_raw[1]))
@@ -563,23 +675,222 @@ static func _dict_copy(raw: Variant) -> Dictionary:
 		return (raw as Dictionary).duplicate(true)
 	return {}
 
+
+func _follow_ups_to_array() -> Array:
+	var out: Array = []
+	for follow_up in intake_follow_ups:
+		out.append(follow_up.duplicate(true))
+	return out
+
 func public_title() -> String:
 	return definition.title if nature_known else "Unclassified emergency call"
 
+## Prepares the investigative intake: scenario-specific opening text, a caller
+## personality, address certainty and optional follow-up questions. `location_fix`
+## means the call already has a usable map position.
+func begin_intake(address: String, confidence: String, location_fix: bool, seed_value: int, opening: String = "") -> void:
+	intake_required = true
+	call_address = address
+	address_confidence = confidence
+	location_known = location_fix
+	nature_known = false
+	intake_seed = seed_value
+	caller_persona = _pick_persona()
+	caller_mood = _pick_mood()
+	caller_intro = opening.strip_edges()
+	if caller_intro.is_empty() and dialogue != null:
+		caller_intro = dialogue.current_text().strip_edges()
+	if caller_intro.is_empty() and definition != null:
+		caller_intro = definition.title
+	intake_follow_ups = _build_follow_ups()
+
+
+## Address certainty as a short player-facing word.
+func address_label() -> String:
+	match address_confidence:
+		ADDRESS_APPROXIMATE:
+			return "approximate address"
+		ADDRESS_UNKNOWN:
+			return "address unknown"
+	return "address confirmed"
+
+
+## One-line caller identity for the dialogue header.
+func caller_label() -> String:
+	var mood: Dictionary = CALLER_MOODS.get(caller_mood, {})
+	var mood_text := str(mood.get("label", "Caller"))
+	if caller_persona.is_empty():
+		return mood_text
+	return "%s - %s" % [caller_persona, mood_text]
+
+
+## TTS pitch/rate for this caller, so voices vary between calls.
+func voice_profile() -> Dictionary:
+	var mood: Dictionary = CALLER_MOODS.get(caller_mood, {})
+	return {
+		"pitch": float(mood.get("pitch", 1.0)),
+		"rate": float(mood.get("rate", 1.0)),
+		"voice_index": posmod(intake_seed + caller_persona.hash(), 97),
+	}
+
+
 func intake_choices() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
+	if caller_left:
+		return result
 	if not location_known:
 		result.append({"text": "Where exactly are you?", "intake": "location"})
 	if not nature_known:
 		result.append({"text": "Tell me what's happened.", "intake": "nature"})
+	if location_known and address_confidence != ADDRESS_EXACT:
+		result.append({"text": "Can you see a street sign or landmark?", "intake": "location_refine"})
+	for follow_up in intake_follow_ups:
+		var follow_up_id := str(follow_up.get("id", ""))
+		if follow_up_id.is_empty() or intake_asked.has(follow_up_id):
+			continue
+		result.append({
+			"text": str(follow_up.get("question", "Can you tell me more?")),
+			"intake": "follow_up",
+			"follow_up": follow_up_id,
+		})
 	if nature_known and dialogue != null:
 		for choice in dialogue.choices():
 			result.append(choice)
-	if not location_known and not nature_known:
+	if false_alarm_confessed:
+		result.append({"text": "Cancel this call - no emergency", "intake": "cancel"})
+	if not nature_known and not location_known and not caller_left:
 		result.append({"text": "Stay on the line. Take a moment.", "intake": "delay"})
 	return result
 
+
+## Handles one intake choice. Returns {text, set, danger, cancel, caller_left}.
+func answer_intake(choice: Dictionary) -> Dictionary:
+	var result := {
+		"text": "", "set": {}, "danger": 0.0, "cancel": false, "caller_left": caller_left,
+	}
+	var kind := str(choice.get("intake", ""))
+	match kind:
+		"location":
+			location_known = true
+			if address_confidence == ADDRESS_UNKNOWN:
+				address_confidence = ADDRESS_APPROXIMATE
+				result["text"] = "I'm not sure of the address... I think I'm near %s. Please hurry." % call_address
+			else:
+				result["text"] = "I'm at %s. Please hurry." % call_address
+		"location_refine":
+			address_confidence = ADDRESS_EXACT
+			var flags: Dictionary = result["set"]
+			flags["address_confirmed"] = true
+			result["text"] = "I can see the sign now - %s. That's exact." % call_address
+		"nature":
+			nature_known = true
+			result["text"] = caller_text()
+		"follow_up":
+			var follow_up := _follow_up_by_id(str(choice.get("follow_up", "")))
+			if not follow_up.is_empty():
+				var follow_up_id := str(follow_up.get("id", ""))
+				intake_asked[follow_up_id] = true
+				var reply := str(follow_up.get("reply", "I don't know. Please just come."))
+				if false_alarm and not false_alarm_confessed and bool(follow_up.get("probe", false)):
+					false_alarm_confessed = true
+					false_alarm_suspected = true
+					reply = "Honestly... I don't see anything now. I think I panicked. I'm sorry."
+				result["text"] = reply
+				var set_flags: Dictionary = result["set"]
+				var raw_set: Variant = follow_up.get("set", {})
+				if raw_set is Dictionary:
+					for key in raw_set:
+						set_flags[key] = raw_set[key]
+				if follow_up.has("danger"):
+					danger = clampf(danger + float(follow_up["danger"]), 0.0, MAX_DANGER)
+				if bool(follow_up.get("improve_location", false)):
+					location_known = true
+					address_confidence = ADDRESS_EXACT
+					set_flags["address_confirmed"] = true
+		"delay":
+			intake_delays += 1
+			intake_escalation += 1
+			danger = clampf(danger + 3.0, 0.0, MAX_DANGER)
+			result["danger"] = 3.0
+			if intake_delays >= 3 or (intake_delays >= 2 and not location_known):
+				caller_left = true
+				if not location_known:
+					location_known = true
+					address_confidence = ADDRESS_APPROXIMATE
+				result["text"] = "The line went dead. A rough location is available from the cell ping."
+				result["caller_left"] = true
+			else:
+				var lines: Array[String] = [
+					"I'm still here. Please, I don't know what to do.",
+					"Are you still there? I need someone to come now!",
+				]
+				result["text"] = lines[mini(intake_delays - 1, lines.size() - 1)]
+		"cancel":
+			false_alarm = true
+			false_alarm_confessed = true
+			stage = STAGE_RESOLVED
+			result["cancel"] = true
+			result["text"] = "The caller confirms there is no emergency. Call cancelled."
+	return result
+
+
 func caller_text() -> String:
+	if caller_left:
+		return "The line is dead. The last known location is on the map."
 	if not nature_known:
 		return caller_intro
 	return dialogue.current_text() if dialogue != null else ""
+
+
+func _pick_persona() -> String:
+	if definition == null:
+		return ""
+	var curated := str(definition.caller.get("name", "")).strip_edges()
+	if not curated.is_empty():
+		return curated
+	var pool: Array = CALLER_PERSONAS.get(definition.kind, ["Concerned caller"])
+	if pool.is_empty():
+		return ""
+	return str(pool[posmod(intake_seed, pool.size())])
+
+
+func _pick_mood() -> String:
+	if definition == null:
+		return "anxious"
+	var curated := str(definition.caller.get("mood", "")).strip_edges()
+	if CALLER_MOODS.has(curated):
+		return curated
+	var pools := {
+		"medical": ["anxious", "panicking", "calm"],
+		"crime": ["anxious", "angry", "evasive"],
+		"collision": ["injured", "anxious", "panicking"],
+		"fire": ["panicking", "anxious", "calm"],
+		"disaster": ["panicking", "anxious", "injured"],
+		"protest": ["angry", "calm", "anxious"],
+		"major": ["anxious", "panicking", "calm"],
+	}
+	var pool: Array = pools.get(definition.kind, ["anxious", "calm"])
+	return str(pool[posmod(intake_seed, pool.size())])
+
+
+func _build_follow_ups() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if definition != null:
+		var raw: Variant = definition.intake.get("follow_ups", [])
+		if raw is Array:
+			for item in raw:
+				if item is Dictionary and not str(item.get("id", "")).is_empty():
+					result.append((item as Dictionary).duplicate(true))
+	if result.is_empty() and definition != null:
+		var fallback: Array = INTAKE_FOLLOW_UP_FALLBACK.get(definition.kind, [])
+		for item in fallback:
+			if item is Dictionary:
+				result.append((item as Dictionary).duplicate(true))
+	return result
+
+
+func _follow_up_by_id(follow_up_id: String) -> Dictionary:
+	for follow_up in intake_follow_ups:
+		if str(follow_up.get("id", "")) == follow_up_id:
+			return follow_up
+	return {}

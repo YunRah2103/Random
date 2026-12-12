@@ -268,6 +268,9 @@ func _update_summary() -> void:
 	var stage := str(_incident.get("stage", "")).strip_edges()
 	if not stage.is_empty():
 		parts.append(stage.replace("_", " ").to_upper())
+	var meta := str(_incident.get("meta", "")).strip_edges()
+	if not meta.is_empty():
+		parts.append(meta)
 	_meta_label.text = _join_text(parts, "  ·  ")
 	_stripe.color = UiTheme.severity_color(_incident.get("severity", 1))
 

@@ -186,6 +186,19 @@ func dispatch_units(incident_id: int, unit_ids: Array[int]) -> bool:
 			assigned.append(unit_id)
 			patrol_assignments.erase(unit_id)
 	incident.assign_units(assigned)
+	# Explicit service orders are the player's decision. Warn (never silently
+	# correct) when no sent service can actually work this kind of call.
+	if incident.nature_known and not assigned.is_empty():
+		var useful := false
+		for unit_id in assigned:
+			if units.has(unit_id) and incident.definition.services.has(units[unit_id].service):
+				useful = true
+				break
+		if not useful:
+			notification.emit(
+				"Wrong service for %s - units will stand by and consume shift time" % incident.definition.title,
+				"warning"
+			)
 	incident_updated.emit(incident)
 	for unit_id in assigned:
 		if units.has(unit_id):
@@ -223,19 +236,23 @@ func answer_call(incident_id: int, choice_index: int) -> Dictionary:
 	var selected: Dictionary = choices[choice_index]
 	var intake := str(selected.get("intake", ""))
 	if not intake.is_empty():
-		var reply := ""
-		match intake:
-			"location":
-				incident.location_known = true
-				reply = "I am at " + incident.call_address + ". Please hurry."
-			"nature":
-				incident.nature_known = true
-				reply = incident.caller_text()
-			"delay":
-				incident.danger = minf(99.0, incident.danger + 4.0)
-				reply = "I am still here. I need someone to come!"
+		var result := incident.answer_intake(selected)
+		var node := {
+			"text": str(result.get("text", "")),
+			"choices": incident.intake_choices(),
+		}
+		var set_flags: Dictionary = result.get("set", {})
+		if not set_flags.is_empty():
+			incident.flags.merge(set_flags, true)
+			var intake_effect := incident.apply_call_flags(set_flags)
+			var intake_summary := Incident.describe_call_effect(intake_effect)
+			if not intake_summary.is_empty():
+				notification.emit("%s: %s" % [incident.definition.title, intake_summary], "action")
+				node["effect"] = intake_effect
+		if bool(result.get("caller_left", false)):
+			notification.emit("Caller hung up on call #%03d - last location kept" % incident.id, "warning")
 		incident_updated.emit(incident)
-		return {"text": reply, "choices": incident.intake_choices()}
+		return node
 	var response := str(selected.get("text", "")).to_lower()
 	var node: Dictionary = incident.dialogue.choose(int(selected.get("id", choice_index)))
 	var dispatch_status := _dispatch_from_dialogue(incident, response)
@@ -260,8 +277,12 @@ func available_units_for(incident_id: int) -> Array:
 	if not incidents.has(incident_id):
 		return []
 	var incident: Incident = incidents[incident_id]
-	if not incident.location_known or not incident.nature_known:
+	if not incident.location_known:
 		return []
+	# Before the nature is known the player may still send units to investigate.
+	# List every nearby service instead of leaking the hidden answer key.
+	if not incident.nature_known:
+		return dispatch.nearest_units(incident.position, 4)
 	return dispatch.suggest_for_incident(incident)
 
 
@@ -719,9 +740,24 @@ func _tick_incidents(minutes: float) -> void:
 				var scene_unit: Unit = units[unit_id]
 				if scene_unit.state == "on_scene" and scene_unit.target_incident_id == incident.id:
 					incident.responded_services[scene_unit.service] = true
+		# An approximate address makes the first crew search the area: a real
+		# cost for not pinning the location down during intake.
+		if on_scene > 0 and incident.address_confidence != Incident.ADDRESS_EXACT and not incident.flags.has("address_search_started"):
+			incident.flags["address_search_started"] = true
+			incident.danger = minf(Incident.MAX_DANGER, incident.danger + 6.0)
+			notification.emit(
+				"%s - units are searching the area (%s)" % [incident.definition.title, incident.address_label()],
+				"warning"
+			)
 		var events := incident.tick(minutes, on_scene, coverage)
 		for event in events:
 			notification.emit("%s - %s" % [incident.definition.title, event], "info")
+		# A crew on scene can confirm a false alarm instead of chasing it.
+		if incident.false_alarm and on_scene > 0 and not incident.is_finished():
+			if not incident.flags.has("false_alarm_check_minute"):
+				incident.flags["false_alarm_check_minute"] = incident.elapsed_minutes
+			elif incident.elapsed_minutes - float(incident.flags["false_alarm_check_minute"]) >= 1.5:
+				incident.stage = Incident.STAGE_RESOLVED
 		incident_updated.emit(incident)
 		if incident.stage == "resolved" or incident.stage == "failed":
 			_close_incident(incident)
@@ -741,7 +777,16 @@ func _close_incident(incident: Incident) -> void:
 	var report := incident.final_report()
 	var service_count := incident.responded_services.size()
 	report["services"] = service_count
-	if bool(report.get("success", false)):
+	if bool(report.get("false_alarm", false)):
+		# A false alarm is neither a triumph nor a failure: no cash, no
+		# reputation gain, and the responding units still spent their time.
+		report["success"] = true
+		report["reward"] = 0.0
+		report["reward_parts"] = {}
+		report["reputation_delta"] = 0.0
+		calls_resolved += 1
+		notification.emit("False alarm: %s - no emergency found" % incident.definition.title, "info")
+	elif bool(report.get("success", false)):
 		var parts := _reward_parts(incident, report)
 		var reward := 0.0
 		for key in parts.keys():
@@ -1240,24 +1285,34 @@ func _dispatch_from_dialogue(incident: Incident, response: String) -> String:
 	return "DISPATCH: Unable to route the selected vehicles. Try another unit."
 
 func _prepare_intake(incident: Incident) -> void:
-	incident.intake_required = true
-	incident.nature_known = false
-	# Some callers have a valid location fix already; others need to confirm it.
-	incident.location_known = incident.id % 3 == 0
+	if incident.definition == null:
+		return
+	# Some callers already have a valid location fix; others must confirm it.
+	var location_fix := incident.id % 3 == 0
+	var confidence := str(incident.definition.intake.get("address_confidence", "")).strip_edges()
+	if not [Incident.ADDRESS_EXACT, Incident.ADDRESS_APPROXIMATE, Incident.ADDRESS_UNKNOWN].has(confidence):
+		match incident.id % 5:
+			0, 1:
+				confidence = Incident.ADDRESS_EXACT
+			2, 3:
+				confidence = Incident.ADDRESS_APPROXIMATE
+			_:
+				confidence = Incident.ADDRESS_UNKNOWN
+	if location_fix and confidence == Incident.ADDRESS_UNKNOWN:
+		confidence = Incident.ADDRESS_APPROXIMATE
 	var street := ""
 	if incident.road_node >= 0 and incident.road_node < city.roads.size():
 		street = str(city.roads[incident.road_node].get("name", "")).strip_edges()
 	var district := city.district_at(incident.position)
-	incident.call_address = district if street.is_empty() else street + ", " + district
-	if incident.call_address.strip_edges().is_empty():
-		incident.call_address = city.display_name + ", near the road junction"
-	var intros: Dictionary = {
-		"medical": ["Hello? I think someone needs help. I don't know what to do.", "Please, something is wrong. Can you hear me?"],
-		"crime": ["Hello? I need help. I think something is happening nearby.", "Please send someone. I'm frightened."],
-		"fire": ["Hello, please help! Something is wrong here.", "I need help quickly. People are getting worried."],
-		"collision": ["There has been an incident on the road. I can't tell how bad it is.", "Hello? Something just happened in front of me."],
-	}
-	var lines: Array = intros.get(incident.definition.kind, ["Hello? I need emergency assistance.", "Please help us. I don't know what to do."])
-	incident.caller_intro = str(lines[incident.id % lines.size()])
-	if incident.location_known:
-		incident.caller_intro += " My location should be showing on your map."
+	var address := district if street.is_empty() else street + ", " + district
+	if address.strip_edges().is_empty():
+		address = city.display_name + ", near the road junction"
+	var false_alarm_chance := clampf(float(incident.definition.intake.get("false_alarm_chance", 0.0)), 0.0, 1.0)
+	incident.begin_intake(
+		address,
+		confidence,
+		location_fix,
+		incident.id,
+		str(incident.definition.intake.get("opening", ""))
+	)
+	incident.false_alarm = false_alarm_chance > 0.0 and rng.randf() < false_alarm_chance

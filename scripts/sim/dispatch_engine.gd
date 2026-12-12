@@ -30,6 +30,28 @@ func nearest_available(service: String, position: Vector2, exclude: Array[int] =
 	return best_id
 
 
+## Nearest available units across every service, for calls whose nature is not
+## known yet: the player decides whom to send, the game does not pick for them.
+func nearest_units(position: Vector2, limit: int = 4) -> Array[int]:
+	var scored: Array[Dictionary] = []
+	for key in units:
+		var unit: Unit = units[key]
+		if unit == null or not unit.is_available():
+			continue
+		scored.append({"id": unit.id, "score": _travel_score(unit.position, position)})
+	scored.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if is_equal_approx(float(a["score"]), float(b["score"])):
+			return int(a["id"]) < int(b["id"])
+		return float(a["score"]) < float(b["score"])
+	)
+	var result: Array[int] = []
+	for entry in scored:
+		if result.size() >= limit:
+			break
+		result.append(int(entry["id"]))
+	return result
+
+
 func suggest_for_incident(incident) -> Array[int]:
 	var suggested: Array[int] = []
 	if incident == null:

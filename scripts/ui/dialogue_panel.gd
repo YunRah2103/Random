@@ -4,6 +4,8 @@ extends UiPanel
 
 signal choice_selected(index: int)
 signal closed
+## The player wants to leave the call open but send units right now.
+signal dispatch_requested
 
 var _frame: PanelContainer
 var _caller_label: Label
@@ -42,6 +44,14 @@ func _build_ui() -> void:
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_title.clip_text = true
 	header.add_child(_title)
+	var units_button := Button.new()
+	units_button.text = "UNITS"
+	units_button.tooltip_text = "Keep the call open and send units now"
+	units_button.custom_minimum_size = Vector2(_touch_height(), _touch_height())
+	units_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	units_button.pressed.connect(func() -> void: dispatch_requested.emit())
+	header.add_child(units_button)
+
 	_voice_button = Button.new()
 	_voice_button.text = "VOICE"
 	_voice_button.toggle_mode = true
@@ -173,18 +183,20 @@ func reset_call_history() -> void:
 	_transcript = ""
 	_last_line = ""
 
-func begin_call(title: String) -> void:
+func begin_call(title: String, caller_label: String = "", voice: Dictionary = {}) -> void:
 	if not _current_call.is_empty():
 		_call_history[_current_call] = {"transcript": _transcript, "last_line": _last_line}
 	_current_call = title
 	var history: Dictionary = _call_history.get(title, {})
 	_transcript = str(history.get("transcript", ""))
 	_last_line = str(history.get("last_line", ""))
-	_voice_index = posmod(title.hash(), 97)
-	_voice_pitch = 0.90 + float(_voice_index % 5) * 0.05
-	_voice_rate = 0.92 + float(_voice_index % 7) * 0.04
+	_voice_index = int(voice.get("voice_index", posmod(title.hash(), 97)))
+	_voice_pitch = float(voice.get("pitch", 0.90 + float(_voice_index % 5) * 0.05))
+	_voice_rate = float(voice.get("rate", 0.92 + float(_voice_index % 7) * 0.04))
 	if _title != null:
 		_title.text = "112 | " + title
+		if not caller_label.is_empty():
+			_title.text += " | " + caller_label
 
 func record_response(text: String) -> void:
 	_transcript += "YOU: " + text + "\n\n"
