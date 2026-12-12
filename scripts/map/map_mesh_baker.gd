@@ -29,15 +29,15 @@ const ROAD_DRAW_ORDER: Array[String] = [
 
 ## Width in metres and colour per road class. Mirrors MapRenderer.ROAD_STYLES.
 const ROAD_STYLES: Dictionary = {
-	"motorway": {"color": Color(1.00, 0.77, 0.42), "width": 26.0},
-	"trunk": {"color": Color(0.94, 0.71, 0.39), "width": 22.0},
-	"primary": {"color": Color(0.86, 0.66, 0.37), "width": 18.0},
-	"secondary": {"color": Color(0.70, 0.60, 0.45), "width": 14.5},
-	"tertiary": {"color": Color(0.55, 0.55, 0.49), "width": 11.5},
-	"residential": {"color": Color(0.37, 0.43, 0.51), "width": 10.0},
-	"unclassified": {"color": Color(0.35, 0.40, 0.48), "width": 11.0},
-	"living_street": {"color": Color(0.35, 0.45, 0.39), "width": 7.5},
-	"service": {"color": Color(0.25, 0.30, 0.38), "width": 6.0},
+	"motorway": {"color": Color(0.26, 0.48, 0.63), "width": 26.0},
+	"trunk": {"color": Color(0.23, 0.43, 0.59), "width": 22.0},
+	"primary": {"color": Color(0.20, 0.38, 0.54), "width": 18.0},
+	"secondary": {"color": Color(0.18, 0.32, 0.49), "width": 14.5},
+	"tertiary": {"color": Color(0.15, 0.27, 0.43), "width": 11.5},
+	"residential": {"color": Color(0.12, 0.23, 0.37), "width": 10.0},
+	"unclassified": {"color": Color(0.12, 0.21, 0.35), "width": 11.0},
+	"living_street": {"color": Color(0.13, 0.25, 0.36), "width": 7.5},
+	"service": {"color": Color(0.10, 0.17, 0.29), "width": 6.0},
 }
 
 const CASING_COLOR := Color(0.010, 0.014, 0.022)
@@ -60,13 +60,13 @@ const RIVER_BANK_COLOR := Color(0.102, 0.302, 0.396)
 const RIVER_COLOR := Color(0.071, 0.216, 0.290)
 const RIVER_BANK_EXTRA_WIDTH := 6.0
 
-const BUILDING_FLAT_COLOR := Color(0.129, 0.169, 0.235)
-const BUILDING_OUTLINE_COLOR := Color(0.231, 0.294, 0.400)
+const BUILDING_FLAT_COLOR := Color(0.063, 0.105, 0.19)
+const BUILDING_OUTLINE_COLOR := Color(0.12, 0.19, 0.32)
 const BUILDING_PALETTE: Array[Color] = [
-	Color(0.118, 0.157, 0.220),
-	Color(0.137, 0.180, 0.251),
-	Color(0.102, 0.141, 0.204),
-	Color(0.153, 0.200, 0.282),
+	Color(0.067, 0.11, 0.20),
+	Color(0.075, 0.13, 0.22),
+	Color(0.055, 0.095, 0.17),
+	Color(0.085, 0.14, 0.24),
 ]
 const BUILDING_OUTLINE_WIDTH := 1.0
 

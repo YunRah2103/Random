@@ -12,6 +12,7 @@ var _pending_call: Dictionary = {}
 var _title: Label
 var _transcript := ""
 var _last_line := ""
+var _call_scroll: ScrollContainer
 
 
 func _build_ui() -> void:
@@ -30,7 +31,9 @@ func _build_ui() -> void:
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", UiTheme.SPACE_SM)
 	root.add_child(header)
-	_title = _section_label("112 | LIVE CALL")
+	_title = _label("112 | LIVE CALL", 16, UiTheme.AMBULANCE)
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_title.clip_text = true
 	header.add_child(_title)
 	header.add_child(_spacer())
 
@@ -47,6 +50,7 @@ func _build_ui() -> void:
 	_caller_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_caller_label.custom_minimum_size = Vector2(0.0, 48.0)
 	var scroll := ScrollContainer.new()
+	_call_scroll = scroll
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root.add_child(scroll)
@@ -71,6 +75,7 @@ func show_call(text: String, choices: Array[Dictionary]) -> void:
 		_transcript += "CALLER: " + text + "\n\n"
 		_last_line = text
 	_caller_label.text = _transcript
+	call_deferred("_scroll_to_latest")
 	_clear_children(_choices_box)
 	for index in choices.size():
 		var choice := choices[index]
@@ -164,3 +169,7 @@ func finish_call(text: String) -> void:
 	button.custom_minimum_size.y = 56
 	button.pressed.connect(close_panel)
 	_choices_box.add_child(button)
+
+func _scroll_to_latest() -> void:
+	if _call_scroll != null:
+		_call_scroll.scroll_vertical = int(_call_scroll.get_v_scroll_bar().max_value)

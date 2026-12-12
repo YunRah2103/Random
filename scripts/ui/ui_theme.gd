@@ -7,9 +7,9 @@ extends RefCounted
 
 # Palette. Values are written as exact fractions of the documented hex codes.
 const BACKGROUND := Color(11.0 / 255.0, 14.0 / 255.0, 20.0 / 255.0) # #0b0e14
-const PANEL := Color(19.0 / 255.0, 24.0 / 255.0, 36.0 / 255.0) # #131824
+const PANEL := Color(9.0 / 255.0, 27.0 / 255.0, 48.0 / 255.0) # #131824
 const PANEL_ALT := Color(15.0 / 255.0, 20.0 / 255.0, 32.0 / 255.0) # #0f1420
-const PANEL_HOVER := Color(26.0 / 255.0, 34.0 / 255.0, 51.0 / 255.0) # #1a2233
+const PANEL_HOVER := Color(17.0 / 255.0, 48.0 / 255.0, 72.0 / 255.0) # #1a2233
 const BORDER := Color(38.0 / 255.0, 48.0 / 255.0, 66.0 / 255.0) # #263042
 const BORDER_STRONG := Color(58.0 / 255.0, 74.0 / 255.0, 102.0 / 255.0) # #3a4a66
 const TEXT := Color(230.0 / 255.0, 237.0 / 255.0, 247.0 / 255.0) # #e6edf7

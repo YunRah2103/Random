@@ -70,6 +70,9 @@ var _team_button: Button
 var _clear_button: Button
 var _unit_display_positions: Dictionary = {}
 var _unit_refresh_pending := false
+var _drawer_open := false
+var _drawer_button: Button
+var _locate_button: Button
 
 
 func _ready() -> void:
@@ -178,6 +181,8 @@ func _build_ui() -> void:
 		_unit_layer.name = "UnitLayer"
 		_city_view.camera.add_child(_unit_layer)
 		_city_view.camera.tapped.connect(_on_map_tapped)
+		_city_view.camera.unit_at = _map_unit_at
+		_city_view.camera.unit_dropped.connect(_on_unit_dropped)
 		_city_view.camera.long_pressed.connect(_on_map_tapped)
 
 	_wide_layer = Control.new()
@@ -502,7 +507,6 @@ func _on_incident_created(incident: Incident) -> void:
 	if _selected_incident_id < 0 or not _simulation.incidents.has(_selected_incident_id):
 		_selected_incident_id = incident.id
 		_incident_panel.select(incident.id)
-		_focus_tray_tab(_incident_panel)
 	_refresh_command_bar()
 
 
@@ -572,6 +576,8 @@ func _on_shift_completed(summary: Dictionary) -> void:
 		_toasts.push("Shift goals complete - the city is safe for now", "success", 6.0)
 	if _tactical_panel != null:
 		_tactical_panel.show_shift_summary(summary)
+		_drawer_open = true
+		_apply_layout()
 		_focus_tray_tab(_tactical_panel)
 	_refresh_shift_goal()
 	_refresh_hint()
@@ -735,7 +741,7 @@ func _on_unit_selected(id: int) -> void:
 ## Brings the matching tray tab forward on phones/tablets so the next step of
 ## the call loop is always one tap away instead of hidden behind a tab.
 func _focus_tray_tab(panel: Control) -> void:
-	if _narrow_tabs == null or not _narrow_tabs.visible or panel == null:
+	if _narrow_tabs == null or panel == null:
 		return
 	var index := _narrow_tabs.get_tab_idx_from_control(panel)
 	if index >= 0 and _narrow_tabs.current_tab != index:
@@ -1092,7 +1098,7 @@ func _update_unit_layer(delta: float) -> void:
 	var marker_zoom := maxf(_city_view.camera.zoom_level(), 0.001)
 	for row in rows:
 		var point: Vector2 = row["position"]
-		var key := Vector2i(roundi(point.x * marker_zoom / 12.0), roundi(point.y * marker_zoom / 12.0))
+		var key := Vector2i(roundi(point.x * marker_zoom / 8.0), roundi(point.y * marker_zoom / 8.0))
 		if not groups.has(key):
 			groups[key] = []
 		groups[key].append(row)
@@ -1102,7 +1108,7 @@ func _update_unit_layer(delta: float) -> void:
 			var point: Vector2 = row["position"]
 			if group.size() > 1:
 				var angle := TAU * float(index) / float(group.size()) - PI * 0.5
-				point += Vector2.from_angle(angle) * maxf(24.0, 10.0 * group.size()) / marker_zoom
+				point += Vector2.from_angle(angle) * maxf(12.0, 4.5 * group.size()) / marker_zoom
 			row["position"] = point
 			_unit_display_positions[row["id"]] = point
 	_unit_layer.set_zoom_level(_city_view.camera.zoom_level())
@@ -1307,15 +1313,15 @@ func _incident_row(incident: Incident) -> Dictionary:
 
 func _apply_layout() -> void:
 	var mode := MobileLayout.mode_for(size)
+	if OS.has_feature("android") or OS.has_feature("ios"):
+		mode = "phone_portrait" if size.y > size.x else "phone_landscape"
 	var dock := MobileLayout.panel_dock(mode)
 	var layout := _panel_mode(mode)
 	_place_toasts(mode)
 	_place_dialogue(mode, dock)
 	var stacked := mode != "desktop"
 	if _touch_controls != null:
-		_touch_controls.set_touch_enabled(
-			DisplayServer.is_touchscreen_available() or mode != "desktop"
-		)
+		_touch_controls.set_touch_enabled(false)
 	if layout != _layout_mode or stacked != _stacked:
 		_layout_mode = layout
 		_stacked = stacked
@@ -1373,6 +1379,11 @@ func _apply_content_scale() -> void:
 	if window == null:
 		return
 	var factor := MobileLayout.content_scale_factor(Vector2(window.size))
+	if OS.has_feature("android") or OS.has_feature("ios"):
+		var physical := Vector2(window.size)
+		var stretch := minf(physical.x / 1280.0, physical.y / 720.0)
+		if stretch > 0.0:
+			factor = clampf(physical.x / (stretch * (480.0 if physical.y > physical.x else 900.0)), 1.0, 5.0)
 	if not is_equal_approx(window.content_scale_factor, factor):
 		window.content_scale_factor = factor
 
@@ -1403,7 +1414,7 @@ func _on_map_tapped(world_position: Vector2) -> void:
 	if _city_view == null or _city_view.camera == null or not _simulation.running:
 		return
 	var zoom := maxf(_city_view.camera.zoom_level(), 0.0001)
-	var tolerance := 24.0 / zoom
+	var tolerance := 16.0 / zoom
 	var best_incident := -1
 	var incident_distance := tolerance
 	for incident in _simulation.incidents.values():
@@ -1518,29 +1529,22 @@ func _place_toasts(mode: String) -> void:
 ## Keeps the call dialogue reachable and readable in every layout: a modal in
 ## the middle on desktop, a sheet above the tray on phones, and over the map
 ## next to the side tray in landscape.
-func _place_dialogue(mode: String, dock: Dictionary) -> void:
+func _place_dialogue(mode: String, _dock: Dictionary) -> void:
 	if _dialogue_panel == null:
 		return
 	_dialogue_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	if mode == "desktop":
-		var width := 440.0
-		var height := 280.0
-		_dialogue_panel.offset_left = (size.x - width) * 0.5
-		_dialogue_panel.offset_right = _dialogue_panel.offset_left + width
-		_dialogue_panel.offset_top = (size.y - height) * 0.5
-		_dialogue_panel.offset_bottom = _dialogue_panel.offset_top + height
-	elif mode == "phone_portrait":
-		var tray := _tray_height(dock)
-		_dialogue_panel.offset_left = 8.0
-		_dialogue_panel.offset_right = size.x - 8.0
-		_dialogue_panel.offset_bottom = size.y - tray - 8.0
-		_dialogue_panel.offset_top = _dialogue_panel.offset_bottom - clampf(size.y * 0.30, 210.0, 330.0)
+	var top := _hud_height() + 4.0
+	if mode == "phone_portrait":
+		_dialogue_panel.offset_left = 6.0
+		_dialogue_panel.offset_right = size.x - 6.0
+		_dialogue_panel.offset_bottom = size.y - 68.0
+		_dialogue_panel.offset_top = maxf(top, size.y * 0.45)
 	else:
-		var sheet := _sheet_width(mode)
-		_dialogue_panel.offset_left = 8.0
-		_dialogue_panel.offset_right = maxf(size.x - sheet - 16.0, 260.0)
-		_dialogue_panel.offset_bottom = size.y - 8.0
-		_dialogue_panel.offset_top = _dialogue_panel.offset_bottom - clampf(size.y * 0.5, 200.0, 330.0)
+		var width := minf(340.0, size.x * 0.48)
+		_dialogue_panel.offset_left = size.x - width - 4.0
+		_dialogue_panel.offset_right = size.x - 4.0
+		_dialogue_panel.offset_top = top
+		_dialogue_panel.offset_bottom = size.y - 4.0
 
 
 func _place_in_columns(wide: bool) -> void:
@@ -1576,7 +1580,7 @@ func _place_in_tabs(mode: String, dock: Dictionary) -> void:
 		add_child(_narrow_tabs)
 		move_child(_narrow_tabs, _dialogue_panel.get_index())
 		_style_mobile_tabs()
-	_narrow_tabs.visible = true
+	_narrow_tabs.visible = _drawer_open
 	_resize_tabs(mode, dock)
 	_place(_incident_panel, _narrow_tabs)
 	_update_calls_tab_title(_incident_rows.size())
@@ -1689,7 +1693,7 @@ func _build_command_bar() -> void:
 	_command_bar = PanelContainer.new()
 	_command_bar.name = "MapCommand"
 	_command_bar.mouse_filter = Control.MOUSE_FILTER_STOP
-	_command_bar.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.PANEL, UiTheme.BORDER, 1, 8))
+	_command_bar.add_theme_stylebox_override("panel", UiTheme.padded(UiTheme.box(UiTheme.PANEL, UiTheme.BORDER, 1, 3), 6, 4))
 	add_child(_command_bar)
 	move_child(_command_bar, _dialogue_panel.get_index())
 	var content := VBoxContainer.new()
@@ -1706,12 +1710,15 @@ func _build_command_bar() -> void:
 	_answer_button = _command_button(buttons, "ANSWER", _answer_selected_call)
 	_team_button = _command_button(buttons, "SEND TEAM", _dispatch_recommended_team)
 	_clear_button = _command_button(buttons, "CLEAR", _clear_command_unit)
+	_clear_button.hide()
+	_drawer_button = _command_button(buttons, "PANEL", _toggle_drawer)
+	_locate_button = _command_button(buttons, "MAP", _on_touch_centre)
 	_refresh_command_bar()
 
 func _command_button(parent: Control, text: String, action: Callable) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size = Vector2(0, 48)
+	button.custom_minimum_size = Vector2(0, 38)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.add_theme_font_size_override("font_size", 14)
 	button.pressed.connect(action)
@@ -1726,20 +1733,26 @@ func _layout_command_bar(mode: String, dock: Dictionary) -> void:
 	var bottom := 0.0
 	var top := _hud_height()
 	if mode == "phone_portrait":
-		bottom = _tray_height(dock)
+		bottom = _tray_height(dock) if _drawer_open else 0.0
 	elif mode != "desktop":
-		right = _sheet_width(mode)
+		right = _sheet_width(mode) if _drawer_open else 0.0
 	else:
 		left = 336.0
 		right = 368.0
 		top = maxf(top, 64.0)
+	if _narrow_tabs != null and mode != "desktop":
+		_narrow_tabs.visible = _drawer_open
 	_city_view.offset_left = left
 	_city_view.offset_right = -right
 	_city_view.offset_top = top
-	_city_view.offset_bottom = -bottom
-	var width := maxf(230.0, minf(450.0, size.x - left - right - 12.0))
-	_command_bar.position = Vector2(left + 6.0, top + 6.0)
-	_command_bar.size = Vector2(width, 76.0)
+	_city_view.offset_bottom = -bottom - 64.0
+	var width := maxf(230.0, minf(430.0, size.x - left - right - 12.0))
+	_command_bar.position = Vector2(left + 6.0, size.y - bottom - 64.0)
+	_command_bar.size = Vector2(width, 62.0)
+	_drawer_button.visible = mode != "desktop"
+	_drawer_button.text = "HIDE" if _drawer_open else "PANEL"
+	_place_dialogue(mode, dock)
+
 
 func _refresh_command_bar() -> void:
 	if _command_bar == null:
@@ -1747,15 +1760,20 @@ func _refresh_command_bar() -> void:
 	var call: Incident = _simulation.incidents.get(_selected_incident_id)
 	var unit: Unit = _simulation.units.get(_selected_unit_id)
 	_command_bar.visible = _simulation.running
-	var text := "Tap vehicle, then tap incident"
+	var text := "Tap or drag a vehicle to an incident"
 	if unit != null:
 		text = "%s | %s" % [unit.unit_name, "Tap incident to send" if unit.is_available() else unit.state.replace("_", " ")]
 	elif call != null:
 		text = "%s | P%d" % [call.definition.title, call.severity]
+	if call != null and unit == null:
+		var district := _simulation.city.district_at(call.position) if _simulation.city != null else ""
+		text += " | " + district
 	_command_label.text = text
 	_answer_button.disabled = call == null or call.dialogue == null or call.dialogue.is_finished()
 	_answer_button.text = "RESUME" if call != null and _dialogue_incident_id == call.id else "ANSWER"
 	_team_button.disabled = call == null
+	_team_button.visible = call != null
+	_answer_button.visible = call != null
 	_clear_button.disabled = unit == null
 
 func _clear_command_unit() -> void:
@@ -1788,3 +1806,38 @@ func _dispatch_recommended_team() -> void:
 		_on_dispatch_requested(ids)
 	elif _toasts != null:
 		_toasts.push("No matching units free", "warning", 3.0)
+
+func _toggle_drawer() -> void:
+	_drawer_open = not _drawer_open
+	_apply_layout()
+
+func _map_unit_at(world: Vector2) -> int:
+	if not _simulation.running or _city_view.camera == null:
+		return -1
+	var best := -1
+	var distance := 16.0 / maxf(_city_view.camera.zoom_level(), 0.001)
+	for unit in _simulation.units.values():
+		if not unit.is_available():
+			continue
+		var marker: Vector2 = _unit_display_positions.get(unit.id, unit.position)
+		var d := marker.distance_to(world)
+		if d < distance:
+			best = unit.id
+			distance = d
+	return best
+
+func _on_unit_dropped(unit_id: int, world: Vector2) -> void:
+	if not _simulation.units.has(unit_id):
+		return
+	_on_unit_selected(unit_id)
+	var best := -1
+	var distance := 26.0 / maxf(_city_view.camera.zoom_level(), 0.001)
+	for call in _simulation.incidents.values():
+		var d: float = call.position.distance_to(world)
+		if d < distance:
+			best = call.id
+			distance = d
+	if best >= 0:
+		_on_incident_selected(best)
+		var ids: Array[int] = [unit_id]
+		_on_dispatch_requested(ids)

@@ -160,8 +160,8 @@ func _draw() -> void:
 		if bool(row.get("active", false)):
 			color = ACTIVE_COLOR
 		draw_polyline(points, CASING_COLOR, casing, true)
-		for segment in dash_segments(points, dash, gap, _dash_offset):
-			draw_polyline(segment, color, width, true)
+		draw_polyline(points, Color(color, 0.20), width * 3.2, true)
+		draw_polyline(points, color.lightened(0.55), width, true)
 		_draw_destination(points, color)
 
 
