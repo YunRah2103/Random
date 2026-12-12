@@ -19,7 +19,12 @@ signal tapped(world_position: Vector2)
 ## Emitted when a finger presses and holds without moving, in world metres.
 signal long_pressed(world_position: Vector2)
 signal unit_dropped(unit_id: int, world_position: Vector2)
+## Hit test for a vehicle under a press, in world metres. Integration sets
+## this to select any vehicle; [member drag_unit_at] can restrict dragging.
 var unit_at: Callable
+## Optional hit test for vehicles that may be dragged to a call. When unset,
+## [member unit_at] is used. Busy units stay tappable but are not draggable.
+var drag_unit_at: Callable
 var _drag_unit := -1
 var _drag_world := Vector2.ZERO
 var _drag_start_world := Vector2.ZERO
@@ -156,6 +161,11 @@ func zoom_level() -> float:
 	return _zoom
 
 
+## True while two or more fingers are on the map, i.e. a pinch/pan gesture.
+func is_multi_touch() -> bool:
+	return _touches.size() >= 2
+
+
 ## World rectangle covered by the viewport, in metres.
 func visible_world_rect() -> Rect2:
 	return Rect2(screen_to_world(Vector2.ZERO), viewport_size / _zoom)
@@ -243,9 +253,19 @@ func _handle_mouse_button(button: InputEventMouseButton) -> bool:
 			_mouse_moved = false
 			_drag_start_world = screen_to_world(button.position)
 			_drag_world = _drag_start_world
-			_drag_unit = int(unit_at.call(_drag_start_world)) if unit_at.is_valid() and button.button_index == MOUSE_BUTTON_LEFT else -1
+			_drag_unit = _drag_candidate(_drag_start_world) if button.button_index == MOUSE_BUTTON_LEFT else -1
 			return true
 	return false
+
+
+## Vehicle that a press at [param world] may drag. Selection uses the broader
+## [member unit_at]; dragging only starts on a unit that can respond.
+func _drag_candidate(world: Vector2) -> int:
+	if drag_unit_at.is_valid():
+		return int(drag_unit_at.call(world))
+	if unit_at.is_valid():
+		return int(unit_at.call(world))
+	return -1
 
 
 func _handle_screen_touch(touch: InputEventScreenTouch) -> bool:
@@ -257,12 +277,21 @@ func _handle_screen_touch(touch: InputEventScreenTouch) -> bool:
 		if _touches.size() == 1:
 			_drag_start_world = screen_to_world(touch.position)
 			_drag_world = _drag_start_world
-			_drag_unit = int(unit_at.call(_drag_start_world)) if unit_at.is_valid() else -1
+			_drag_unit = _drag_candidate(_drag_start_world)
 		else:
+			# A second finger turns the gesture into pinch/pan: cancel any
+			# vehicle drag and make sure releasing either finger never taps.
 			_drag_unit = -1
 			for index in _touches:
 				_touch_moved[index] = true
 			_update_drag_preview()
+			# Establish the pinch baseline now, so the very first drag event
+			# already zooms instead of only measuring.
+			var indices := _touches.keys()
+			var first: Vector2 = _touches[indices[0]]
+			var second: Vector2 = _touches[indices[1]]
+			_pinch_distance = first.distance_to(second)
+			_pinch_center = (first + second) * 0.5
 	else:
 		var start: Dictionary = _touch_start.get(touch.index, {})
 		var moved: bool = _touch_moved.get(touch.index, true)
@@ -282,8 +311,9 @@ func _handle_screen_touch(touch: InputEventScreenTouch) -> bool:
 					tapped.emit(screen_to_world(touch.position))
 				"long_press":
 					long_pressed.emit(screen_to_world(touch.position))
-	_pinch_distance = 0.0
-	_pinch_center = Vector2.ZERO
+	if _touches.size() < 2:
+		_pinch_distance = 0.0
+		_pinch_center = Vector2.ZERO
 	return true
 
 

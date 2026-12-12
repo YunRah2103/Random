@@ -82,10 +82,13 @@ func _build_ui() -> void:
 	scroll.add_child(conversation)
 	conversation.add_child(_caller_label)
 
+	# Choices stay outside the transcript scroll: with a long call the answer
+	# buttons used to be pushed below the fold where a thumb could not reach
+	# them. They are the most important controls in the sheet, so they get a
+	# fixed slice at the bottom and the transcript gets the rest.
 	_choices_box = VBoxContainer.new()
 	_choices_box.add_theme_constant_override("separation", UiTheme.SPACE_XS)
-	_choices_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	conversation.add_child(_choices_box)
+	root.add_child(_choices_box)
 
 	_apply_pending_call()
 
@@ -136,7 +139,7 @@ func close_panel() -> void:
 	if not visible:
 		return
 	visible = false
-	if _voice_enabled and DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH):
+	if _voice_enabled and tts_available():
 		DisplayServer.tts_stop()
 	closed.emit()
 
@@ -219,9 +222,27 @@ func _scroll_to_latest() -> void:
 func record_system(text: String) -> void:
 	_transcript += text + "\n\n"
 
+## Whether text-to-speech can be used without spamming engine errors.
+##
+## Linux builds report the TTS feature even when no speech-dispatcher is
+## running (CI, containers, many desktops), and every call then logs
+## `Parameter "synth" is null`. The shipped targets are Windows, Android and
+## Web, so voice is limited to platforms where the backend is dependable; the
+## call transcript is always readable without it.
+static func tts_available() -> bool:
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH):
+		return false
+	return (
+		OS.has_feature("android")
+		or OS.has_feature("ios")
+		or OS.has_feature("windows")
+		or OS.has_feature("web")
+		or OS.has_feature("macos")
+	)
+
 func _toggle_voice(enabled: bool) -> void:
 	_voice_enabled = enabled
-	if not DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH):
+	if not tts_available():
 		return
 	if enabled:
 		_speak_caller(_last_line)
@@ -229,7 +250,7 @@ func _toggle_voice(enabled: bool) -> void:
 		DisplayServer.tts_stop()
 
 func _speak_caller(text: String) -> void:
-	if not _voice_enabled or text.is_empty() or not DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH):
+	if not _voice_enabled or text.is_empty() or not tts_available():
 		return
 	var voices := DisplayServer.tts_get_voices_for_language("en")
 	if not voices.is_empty():

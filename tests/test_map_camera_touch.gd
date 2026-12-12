@@ -201,3 +201,89 @@ func test_two_finger_gesture_never_dispatches() -> String:
 		camera.handle_input(touch)
 	camera.free()
 	return "" if dropped.is_empty() else "pinching must never dispatch a vehicle"
+
+
+## Two fingers moving apart zoom the map, and releasing them never taps or
+## dispatches - the gesture is consumed by the pinch.
+func test_pinch_zooms_and_never_taps() -> String:
+	var camera := MapCamera.new()
+	camera.setup(Rect2(0, 0, 2000, 1500), Vector2(800, 600))
+	camera.zoom_at(Vector2(400, 300), 2.0)
+	camera.unit_at = func(_world: Vector2) -> int: return 17
+	var taps: Array[Vector2] = []
+	var drops: Array[int] = []
+	camera.tapped.connect(func(world: Vector2) -> void: taps.append(world))
+	camera.unit_dropped.connect(func(id: int, _world: Vector2) -> void: drops.append(id))
+	var zoom_before := camera.zoom_level()
+	var first := InputEventScreenTouch.new()
+	first.index = 0
+	first.position = Vector2(300, 300)
+	first.pressed = true
+	camera.handle_input(first)
+	var second := InputEventScreenTouch.new()
+	second.index = 1
+	second.position = Vector2(400, 300)
+	second.pressed = true
+	camera.handle_input(second)
+	if not camera.is_multi_touch():
+		camera.free()
+		return "two pressed fingers should count as multi-touch"
+	var drag := InputEventScreenDrag.new()
+	drag.index = 1
+	drag.position = Vector2(520, 300)
+	drag.relative = Vector2(120, 0)
+	camera.handle_input(drag)
+	if camera.zoom_level() <= zoom_before:
+		var message := "spreading two fingers should zoom in (%f -> %f)" % [zoom_before, camera.zoom_level()]
+		camera.free()
+		return message
+	for index in range(2):
+		var release := InputEventScreenTouch.new()
+		release.index = index
+		release.position = Vector2(300, 300) if index == 0 else Vector2(520, 300)
+		release.pressed = false
+		camera.handle_input(release)
+	var result := ""
+	if not taps.is_empty():
+		result = "a pinch must not emit a tap"
+	elif not drops.is_empty():
+		result = "a pinch must not dispatch a vehicle"
+	elif camera.is_multi_touch():
+		result = "all fingers released should end multi-touch"
+	camera.free()
+	return result
+
+
+## Selection and dragging can use different hit tests: a busy unit is
+## selectable but must not start a dispatch drag.
+func test_drag_hit_test_is_separate_from_selection() -> String:
+	var camera := MapCamera.new()
+	camera.setup(Rect2(0, 0, 2000, 1500), Vector2(800, 600))
+	camera.zoom_at(Vector2(400, 300), 2.0)
+	camera.unit_at = func(_world: Vector2) -> int: return 9
+	camera.drag_unit_at = func(_world: Vector2) -> int: return -1
+	var dropped: Array[int] = []
+	camera.unit_dropped.connect(func(id: int, _world: Vector2) -> void: dropped.append(id))
+	var pan_before := camera.position
+	var press := InputEventScreenTouch.new()
+	press.index = 0
+	press.position = Vector2(200, 200)
+	press.pressed = true
+	camera.handle_input(press)
+	var drag := InputEventScreenDrag.new()
+	drag.index = 0
+	drag.position = Vector2(320, 260)
+	drag.relative = Vector2(120, 60)
+	camera.handle_input(drag)
+	var release := InputEventScreenTouch.new()
+	release.index = 0
+	release.position = drag.position
+	release.pressed = false
+	camera.handle_input(release)
+	var result := ""
+	if not dropped.is_empty():
+		result = "a non-draggable unit must not be dropped"
+	elif camera.position.is_equal_approx(pan_before):
+		result = "dragging a non-draggable unit should pan the map instead"
+	camera.free()
+	return result

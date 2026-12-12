@@ -182,6 +182,7 @@ func _build_ui() -> void:
 		_city_view.camera.add_child(_unit_layer)
 		_city_view.camera.tapped.connect(_on_map_tapped)
 		_city_view.camera.unit_at = _map_unit_at
+		_city_view.camera.drag_unit_at = _map_drag_unit_at
 		_city_view.camera.unit_dropped.connect(_on_unit_dropped)
 		_city_view.camera.long_pressed.connect(_on_map_tapped)
 
@@ -1142,24 +1143,14 @@ func _update_unit_layer(delta: float) -> void:
 			"name": unit.unit_name,
 			"heading": _unit_heading(unit),
 		})
-	_unit_display_positions.clear()
-	var groups: Dictionary = {}
 	var marker_zoom := maxf(_city_view.camera.zoom_level(), 0.001)
+	# Units parked on the same spot are fanned onto a ring so each one keeps
+	# its own touch target; the same positions are used for hit testing.
+	_unit_display_positions = UnitLayer.cluster_display_positions(rows, marker_zoom)
 	for row in rows:
-		var point: Vector2 = row["position"]
-		var key := Vector2i(roundi(point.x * marker_zoom / 8.0), roundi(point.y * marker_zoom / 8.0))
-		if not groups.has(key):
-			groups[key] = []
-		groups[key].append(row)
-	for group in groups.values():
-		for index in range(group.size()):
-			var row: Dictionary = group[index]
-			var point: Vector2 = row["position"]
-			if group.size() > 1:
-				var angle := TAU * float(index) / float(group.size()) - PI * 0.5
-				point += Vector2.from_angle(angle) * maxf(12.0, 4.5 * group.size()) / marker_zoom
-			row["position"] = point
-			_unit_display_positions[row["id"]] = point
+		var id := int(row["id"])
+		if _unit_display_positions.has(id):
+			row["position"] = _unit_display_positions[id]
 	_unit_layer.set_zoom_level(_city_view.camera.zoom_level())
 	_unit_layer.set_view_rect(_city_view.camera.visible_world_rect())
 	_unit_layer.set_units(rows)
@@ -1214,18 +1205,23 @@ func _unit_heading(unit: Unit) -> float:
 	return (to - from).angle()
 
 
-## Polyline routes for responding units, shown for the selected call or every
-## active response when nothing is selected. Capped so a busy shift stays cheap.
+## Polyline routes for responding units. A selected unit always owns the map
+## (one clear route); otherwise the selected call's responses are shown, and
+## with nothing selected every active response is drawn. Capped so a busy
+## shift stays cheap.
 func _route_rows() -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
 	if _simulation.network == null:
 		return rows
+	var selected_unit: Unit = _simulation.units.get(_selected_unit_id)
 	for unit in _simulation.units.values():
 		if rows.size() >= 8:
 			break
 		if unit.state != "en_route" and unit.state != "transporting":
 			continue
-		if _selected_incident_id >= 0 and unit.target_incident_id != _selected_incident_id:
+		if selected_unit != null and unit.id != selected_unit.id:
+			continue
+		if selected_unit == null and _selected_incident_id >= 0 and unit.target_incident_id != _selected_incident_id:
 			continue
 		if unit.path.size() < 2:
 			continue
@@ -1391,8 +1387,6 @@ func _apply_layout() -> void:
 	_place_toasts(mode)
 	_place_dialogue(mode, dock)
 	var stacked := mode != "desktop"
-	if _touch_controls != null:
-		_touch_controls.set_touch_enabled(false)
 	if layout != _layout_mode or stacked != _stacked:
 		_layout_mode = layout
 		_stacked = stacked
@@ -1410,8 +1404,11 @@ func _apply_layout() -> void:
 	else:
 		_resize_tabs(mode, dock)
 	# Touch cluster follows the tray on every resize (rotation, keyboard) and
-	# switches to a compact two-column grid on phones.
+	# switches to a compact two-column grid on phones. It is shown wherever the
+	# phone/tablet tray is used: those layouts are touch-first even when the
+	# host (a CI runner or a desktop window) has no touchscreen.
 	if _touch_controls != null:
+		_touch_controls.set_touch_enabled(MobileLayout.should_stack_panels(mode))
 		_touch_controls.set_compact(MobileLayout.touch_cluster_compact(mode))
 		var tray_height := _tray_height(dock) if stacked else 0.0
 		var tray_width := _sheet_width(mode) if stacked else 0.0
@@ -1485,7 +1482,8 @@ func _on_map_tapped(world_position: Vector2) -> void:
 	if _city_view == null or _city_view.camera == null or not _simulation.running:
 		return
 	var zoom := maxf(_city_view.camera.zoom_level(), 0.0001)
-	var tolerance := 16.0 / zoom
+	# Fingers are imprecise: use the same generous radius as vehicle picking.
+	var tolerance := UnitLayer.hit_radius(zoom, true)
 	var best_incident := -1
 	var incident_distance := tolerance
 	for incident in _simulation.incidents.values():
@@ -1495,14 +1493,10 @@ func _on_map_tapped(world_position: Vector2) -> void:
 		if distance < incident_distance:
 			best_incident = incident.id
 			incident_distance = distance
-	var best_unit := -1
+	var best_unit := _map_unit_at(world_position)
 	var unit_distance := tolerance
-	for unit in _simulation.units.values():
-		var point: Vector2 = _unit_display_positions.get(unit.id, unit.position)
-		var distance: float = point.distance_to(world_position)
-		if distance < unit_distance:
-			best_unit = unit.id
-			unit_distance = distance
+	if best_unit >= 0:
+		unit_distance = _unit_display_positions.get(best_unit, _simulation.units[best_unit].position).distance_to(world_position)
 	if best_incident >= 0 and (best_unit < 0 or incident_distance <= unit_distance):
 		var send_id := _selected_unit_id
 		_on_incident_selected(best_incident)
@@ -1610,7 +1604,7 @@ func _place_dialogue(mode: String, _dock: Dictionary) -> void:
 	if mode == "phone_portrait":
 		_dialogue_panel.offset_left = 6.0
 		_dialogue_panel.offset_right = size.x - 6.0
-		_dialogue_panel.offset_bottom = size.y - 68.0
+		_dialogue_panel.offset_bottom = size.y - COMMAND_BAR_HEIGHT - 4.0
 		_dialogue_panel.offset_top = maxf(top, size.y * 0.45)
 	else:
 		var width := minf(340.0, size.x * 0.48)
@@ -1766,7 +1760,7 @@ func _build_command_bar() -> void:
 	_command_bar = PanelContainer.new()
 	_command_bar.name = "MapCommand"
 	_command_bar.mouse_filter = Control.MOUSE_FILTER_STOP
-	_command_bar.add_theme_stylebox_override("panel", UiTheme.padded(UiTheme.box(UiTheme.PANEL, UiTheme.BORDER, 1, 3), 6, 4))
+	_command_bar.add_theme_stylebox_override("panel", UiTheme.padded(UiTheme.box(UiTheme.PANEL, UiTheme.BORDER, 1, 3), 6, 2))
 	add_child(_command_bar)
 	move_child(_command_bar, _dialogue_panel.get_index())
 	var content := VBoxContainer.new()
@@ -1791,12 +1785,16 @@ func _build_command_bar() -> void:
 func _command_button(parent: Control, text: String, action: Callable) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size = Vector2(0, 38)
+	button.custom_minimum_size = Vector2(0, 44)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.add_theme_font_size_override("font_size", 14)
+	button.focus_mode = Control.FOCUS_NONE
 	button.pressed.connect(action)
 	parent.add_child(button)
 	return button
+
+## Height reserved at the bottom of the map for the command bar.
+const COMMAND_BAR_HEIGHT := 72.0
 
 func _layout_command_bar(mode: String, dock: Dictionary) -> void:
 	if _command_bar == null:
@@ -1818,10 +1816,10 @@ func _layout_command_bar(mode: String, dock: Dictionary) -> void:
 	_city_view.offset_left = left
 	_city_view.offset_right = -right
 	_city_view.offset_top = top
-	_city_view.offset_bottom = -bottom - 64.0
+	_city_view.offset_bottom = -bottom - COMMAND_BAR_HEIGHT
 	var width := maxf(230.0, minf(430.0, size.x - left - right - 12.0))
-	_command_bar.position = Vector2(left + 6.0, size.y - bottom - 64.0)
-	_command_bar.size = Vector2(width, 62.0)
+	_command_bar.position = Vector2(left + 6.0, size.y - bottom - COMMAND_BAR_HEIGHT)
+	_command_bar.size = Vector2(width, COMMAND_BAR_HEIGHT - 2.0)
 	_drawer_button.visible = mode != "desktop"
 	_drawer_button.text = "HIDE" if _drawer_open else "QUEUE %d" % _simulation.incidents.size()
 	_place_dialogue(mode, dock)
@@ -1833,9 +1831,15 @@ func _refresh_command_bar() -> void:
 	var call: Incident = _simulation.incidents.get(_selected_incident_id)
 	var unit: Unit = _simulation.units.get(_selected_unit_id)
 	_command_bar.visible = _simulation.running
-	var text := "Tap or drag a vehicle to an incident"
+	var text := "Tap a vehicle, then a call - or drag one onto it"
 	if unit != null:
-		text = "%s | %s" % [unit.unit_name, "Tap incident to send" if unit.is_available() else unit.state.replace("_", " ")]
+		text = "%s | %s" % [unit.unit_name, "tap a call to send" if unit.is_available() else unit.state.replace("_", " ").to_upper()]
+		var target: Incident = _simulation.incidents.get(unit.target_incident_id)
+		if target != null and (unit.state == "en_route" or unit.state == "transporting"):
+			text += " → %s" % target.public_title()
+			var eta := _unit_eta_minutes(unit)
+			if eta >= 0.0:
+				text += " ~%dm" % maxi(1, roundi(eta))
 	elif call != null:
 		text = call.public_title() if not call.nature_known else "%s | P%d" % [call.public_title(), call.severity]
 	if call != null and unit == null:
@@ -1853,12 +1857,14 @@ func _refresh_command_bar() -> void:
 			text += " | " + "/".join(services)
 	_command_label.text = text
 	_drawer_button.text = "HIDE" if _drawer_open else "QUEUE %d" % _simulation.incidents.size()
-	_answer_button.disabled = call == null or _is_dialogue_finished(call.id)
-	_answer_button.text = "RESUME" if call != null and _dialogue_incident_id == call.id else "ANSWER"
+	var finished := call == null or _is_dialogue_finished(call.id)
+	_answer_button.disabled = finished
+	_answer_button.text = "RESUME" if call != null and not finished and _dialogue_incident_id == call.id else "ANSWER"
 	# Sending units never requires knowing the nature: location is enough.
 	_team_button.disabled = call == null or not call.location_known
 	_team_button.visible = call != null and call.location_known
 	_answer_button.visible = call != null
+	_clear_button.visible = unit != null
 	_clear_button.disabled = unit == null
 
 func _clear_command_unit() -> void:
@@ -1903,24 +1909,27 @@ func _toggle_drawer() -> void:
 func _map_unit_at(world: Vector2) -> int:
 	if not _simulation.running or _city_view.camera == null:
 		return -1
-	var best := -1
-	var distance := 16.0 / maxf(_city_view.camera.zoom_level(), 0.001)
+	var zoom := maxf(_city_view.camera.zoom_level(), 0.001)
+	var rows: Array[Dictionary] = []
 	for unit in _simulation.units.values():
-		if not unit.is_available():
-			continue
-		var marker: Vector2 = _unit_display_positions.get(unit.id, unit.position)
-		var d := marker.distance_to(world)
-		if d < distance:
-			best = unit.id
-			distance = d
-	return best
+		rows.append({"id": unit.id, "position": unit.position})
+	return UnitLayer.nearest_unit(rows, _unit_display_positions, world, UnitLayer.hit_radius(zoom, true))
+
+
+## Dragging a vehicle is a dispatch gesture, so only units that can respond
+## start a drag. Busy vehicles are still selectable through [method _map_unit_at].
+func _map_drag_unit_at(world: Vector2) -> int:
+	var id := _map_unit_at(world)
+	if id < 0 or not _simulation.units.has(id):
+		return -1
+	return id if _simulation.units[id].is_available() else -1
 
 func _on_unit_dropped(unit_id: int, world: Vector2) -> void:
 	if not _simulation.units.has(unit_id):
 		return
 	_on_unit_selected(unit_id)
 	var best := -1
-	var distance := 26.0 / maxf(_city_view.camera.zoom_level(), 0.001)
+	var distance := UnitLayer.hit_radius(maxf(_city_view.camera.zoom_level(), 0.0001), true)
 	for call in _simulation.incidents.values():
 		if not call.location_known:
 			continue

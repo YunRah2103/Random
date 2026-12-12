@@ -213,3 +213,86 @@ func test_advance_wraps_phase() -> String:
 			return "siren phase left 0..TAU after %d steps: %f" % [index, layer.siren_phase()]
 	layer.free()
 	return ""
+
+
+## Overlapping vehicles fan onto a ring so each one stays individually tappable.
+func test_cluster_offsets_keep_markers_apart() -> String:
+	var single := UnitLayer.cluster_offsets(1, 0.5)
+	if single.size() != 1 or single[0] != Vector2.ZERO:
+		return "one marker should stay on its point"
+	var none := UnitLayer.cluster_offsets(0, 0.5)
+	if not none.is_empty():
+		return "zero markers should produce no offsets"
+	for count in [2, 3, 5, 9]:
+		var zoom := 0.4
+		var offsets := UnitLayer.cluster_offsets(count, zoom)
+		if offsets.size() != count:
+			return "expected %d offsets, got %d" % [count, offsets.size()]
+		for a in count:
+			for b in range(a + 1, count):
+				var screen_distance := offsets[a].distance_to(offsets[b]) * zoom
+				if screen_distance < UnitLayer.CLUSTER_SPACING_SCREEN - 0.01:
+					return "%d markers: screen gap %f below %f" % [
+						count, screen_distance, UnitLayer.CLUSTER_SPACING_SCREEN
+					]
+	# Screen-space offsets are zoom independent: world offsets scale inversely.
+	var near := UnitLayer.cluster_offsets(3, 1.0)
+	var far := UnitLayer.cluster_offsets(3, 0.5)
+	for index in 3:
+		if not is_equal_approx(far[index].x, near[index].x * 2.0):
+			return "world offsets should double when zoom halves"
+	return ""
+
+
+## Display positions are unique per row even when every unit shares a point.
+func test_cluster_display_positions_are_individual() -> String:
+	var rows: Array[Dictionary] = [
+		{"id": 10, "position": Vector2(500.0, 500.0)},
+		{"id": 11, "position": Vector2(500.0, 500.0)},
+		{"id": 12, "position": Vector2(500.0, 500.0)},
+		{"id": 20, "position": Vector2(900.0, 900.0)},
+	]
+	var positions := UnitLayer.cluster_display_positions(rows, 0.5)
+	if positions.size() != 4:
+		return "every row should get a display position, got %d" % positions.size()
+	var seen: Dictionary = {}
+	for id in positions:
+		var key := Vector2i(roundi(positions[id].x), roundi(positions[id].y))
+		if seen.has(key):
+			return "two units share the same display position %s" % key
+		seen[key] = true
+	var far: Vector2 = positions[20]
+	if far.distance_to(Vector2(900.0, 900.0)) > 0.001:
+		return "a lone unit should stay on its point, got %s" % far
+	# The cluster ring is centred on the shared point.
+	var average: Vector2 = (positions[10] + positions[11] + positions[12]) / 3.0
+	if average.distance_to(Vector2(500.0, 500.0)) > 0.001:
+		return "cluster should stay centred on the shared point, got %s" % average
+	return ""
+
+
+## Touch picking is generous, zoom independent on screen, and deterministic.
+func test_hit_radius_and_nearest_unit() -> String:
+	var touch := UnitLayer.hit_radius(0.5, true)
+	var mouse := UnitLayer.hit_radius(0.5, false)
+	if not is_equal_approx(touch, UnitLayer.HIT_RADIUS_SCREEN_TOUCH / 0.5):
+		return "touch radius should be the screen radius over zoom"
+	if touch <= mouse:
+		return "fingers should get a bigger radius than mice"
+	if not is_equal_approx(UnitLayer.hit_radius(2.0, true), touch * 0.25):
+		return "hit radius should shrink in world units as zoom grows"
+	var rows: Array[Dictionary] = [
+		{"id": 4, "position": Vector2(100.0, 100.0)},
+		{"id": 5, "position": Vector2(130.0, 100.0)},
+	]
+	var display := {4: Vector2(100.0, 100.0), 5: Vector2(130.0, 100.0)}
+	if UnitLayer.nearest_unit(rows, display, Vector2(101.0, 100.0), 20.0) != 4:
+		return "nearest_unit should pick the closest marker"
+	if UnitLayer.nearest_unit(rows, display, Vector2(115.0, 100.0), 20.0) != 4:
+		return "a tie should break toward the lower id"
+	if UnitLayer.nearest_unit(rows, display, Vector2(500.0, 100.0), 20.0) != -1:
+		return "nothing should be picked outside the radius"
+	# Display positions win over the raw row position.
+	if UnitLayer.nearest_unit(rows, display, Vector2(129.0, 100.0), 20.0) != 5:
+		return "hit testing should use the fanned display position"
+	return ""

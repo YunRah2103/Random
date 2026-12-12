@@ -290,10 +290,14 @@ func _run_portrait() -> void:
 	# --- Touch pan must not be mistaken for a tap. ---
 	var camera: MapCamera = shell._city_view.camera
 	camera.centre_on(incident.position)
+	# At the fitted overview the whole city is visible and panning is clamped;
+	# zoom in first like a player would.
+	camera.zoom_at(shell._city_view.size * 0.5, 2.0)
 	await _frames(2)
 	var camera_before := camera.position
 	var selected_before: int = shell._selected_incident_id
-	await _touch_drag(Vector2(220.0, 400.0), Vector2(320.0, 400.0))
+	var pan_start := _empty_map_point(shell)
+	await _touch_drag(pan_start, pan_start + Vector2(90.0, 0.0))
 	_check(not camera.position.is_equal_approx(camera_before), "touch drag pans the map")
 	_check(shell._selected_incident_id == selected_before, "touch drag does not select a marker")
 
@@ -369,6 +373,9 @@ func _run_landscape() -> void:
 	_check(arrived, "landscape unit arrives on scene")
 	if arrived and shell._simulation.incidents.has(incident.id):
 		await _frames(20)
+		# Actions live in the Tactical tab; a player has to open it too.
+		shell._narrow_tabs.current_tab = shell._tactical_panel.get_index()
+		await _frames(3)
 		var action := _first_enabled_action(shell)
 		_check(action != null, "landscape tactical action unlocks")
 		if action != null:
@@ -399,6 +406,7 @@ func _run_landscape() -> void:
 		await _frames(4)
 
 	# End-of-shift payoff: summary card pauses the clock and NEXT SHIFT resumes.
+	shell._simulation.shift_complete = true
 	shell._on_shift_completed({
 		"day": 1, "resolved": 5, "failed": 1, "earnings": 8000.0,
 		"reputation": 90.0, "xp": 400, "rank": "Dispatcher", "goals": [],
@@ -409,6 +417,8 @@ func _run_landscape() -> void:
 	shell._narrow_tabs.current_tab = shell._tactical_panel.get_index()
 	await _frames(4)
 	_check(shell._tactical_panel._next_button.is_visible_in_tree(), "shift summary action is reachable")
+	_scroll_into_view(shell._tactical_panel._next_button)
+	await _frames(2)
 	await _click(shell._tactical_panel._next_button)
 	_check(not shell._simulation.shift_complete, "next shift resets the completion state")
 	_check(not shell._simulation.clock.paused, "next shift resumes the clock")
@@ -573,14 +583,34 @@ func _tick_until_arrival(shell: Control, incident_id: int, unit_id: int) -> bool
 
 
 ## Runs whatever tactical actions are currently enabled until the call closes.
+## Missing services are requested through the real SEND TEAM command so the
+## call can actually reach complete coverage.
 func _drive_to_resolution(shell: Control, incident_id: int) -> Dictionary:
 	var result := {"closed": false, "success": false}
 	for i in 160:
 		if not shell._simulation.incidents.has(incident_id):
 			break
-		shell._narrow_tabs.current_tab = shell._tactical_panel.get_index()
-		shell._show_incident(shell._simulation.incidents[incident_id])
+		shell._on_incident_selected(incident_id)
 		await _frames(2)
+		if i < 3:
+			print("  DBG drive %d: team visible=%s disabled=%s available=%s" % [
+				i, str(shell._team_button.visible), str(shell._team_button.disabled),
+				str(shell._simulation.available_units_for(incident_id))
+			])
+			if i == 0:
+				var incident_now: Incident = shell._simulation.incidents[incident_id]
+				var target_node: int = shell._simulation.network.nearest_node(incident_now.position)
+				for unit in shell._simulation.units.values():
+					var from_node: int = shell._simulation.network.nearest_node(unit.position)
+					print("  DBG route %s: %d -> %d size=%d" % [
+						unit.unit_name, from_node, target_node,
+						shell._simulation.network.shortest_path(from_node, target_node).size()
+					])
+		if shell._team_button != null and shell._team_button.visible and not shell._team_button.disabled:
+			await _click(shell._team_button)
+			await _frames(2)
+		if shell._narrow_tabs != null:
+			shell._narrow_tabs.current_tab = shell._tactical_panel.get_index()
 		var action := _first_enabled_action(shell)
 		if action != null:
 			await _click(action)
@@ -590,6 +620,16 @@ func _drive_to_resolution(shell: Control, incident_id: int) -> Dictionary:
 		result["closed"] = true
 		var detail: String = shell._tactical_panel._result_detail.text
 		result["success"] = detail.contains("Reward")
+	else:
+		var stuck: Incident = shell._simulation.incidents[incident_id]
+		var states: Array[String] = []
+		for unit in shell._simulation.units.values():
+			states.append("%s:%s" % [unit.unit_name, unit.state])
+		print("  DBG unresolved: stage=%s danger=%.1f progress=%.2f on_scene=%s needed=%s assigned=%s units=%s" % [
+			stuck.stage, stuck.danger, stuck.progress_ratio(),
+			str(shell._simulation.services_on_scene(stuck)), str(stuck.definition.services),
+			str(stuck.assigned_units), str(states)
+		])
 	return result
 
 
@@ -627,7 +667,6 @@ func _to_window(pos: Vector2) -> Vector2:
 		return pos
 	var window := Vector2(DisplayServer.window_get_size())
 	return pos * (window / logical)
-
 
 ## A real touch event as an Android phone would send it.
 func _touch(position: Vector2, pressed: bool) -> void:
@@ -708,16 +747,12 @@ func _work_dialogue(shell: Control, guard_limit: int = 24) -> int:
 		var choice := _first_button(shell._dialogue_panel._choices_box)
 		if choice == null:
 			break
-		# The transcript auto-scrolls to the bottom; a choice above the fold
-		# must be brought back into view before a real tap can land on it.
+		# Choices are pinned below the transcript scroll, but a long choice
+		# list can still overflow a short landscape sheet: bring the button
+		# into view like a player would before tapping it.
 		_scroll_into_view(choice)
 		await _frames(1)
-		if choice.text == "BACK TO MAP":
-			print("  DEBUG back rect=", choice.get_global_rect(), " visible=", choice.is_visible_in_tree(),
-				" panel=", shell._dialogue_panel.get_global_rect(), " modal=", shell._dialogue_panel.visible)
 		await _click(choice)
-		if choice.text == "BACK TO MAP":
-			print("  DEBUG after back click: panel visible=", shell._dialogue_panel.visible)
 		guard += 1
 	if shell._dialogue_panel.visible:
 		var texts: Array[String] = []
@@ -814,6 +849,35 @@ func _assert_tabs_fit(shell: Control, label: String) -> void:
 		if rect.end.x > tab_bar.size.x + 1.0:
 			fits = false
 	_check(fits, "%s all %d tray tabs fit (widest %.0f of %.0f)" % [label, tab_bar.tab_count, widest, tab_bar.size.x])
+
+
+## A point inside the map viewport that is far from every unit and call marker,
+## so a pan gesture is not claimed by a draggable vehicle.
+func _empty_map_point(shell: Control, clearance: float = 64.0) -> Vector2:
+	var map_rect: Rect2 = shell._city_view.get_global_rect()
+	var camera: MapCamera = shell._city_view.camera
+	var markers: Array[Vector2] = []
+	for id in shell._unit_display_positions:
+		markers.append(map_rect.position + camera.world_to_screen(shell._unit_display_positions[id]))
+	for incident in shell._simulation.incidents.values():
+		if incident.location_known:
+			markers.append(map_rect.position + camera.world_to_screen(incident.position))
+	var candidates: Array[Vector2] = [
+		map_rect.position + Vector2(map_rect.size.x * 0.5, map_rect.size.y * 0.5),
+		map_rect.position + Vector2(map_rect.size.x * 0.5, map_rect.size.y * 0.3),
+		map_rect.position + Vector2(map_rect.size.x * 0.25, map_rect.size.y * 0.5),
+		map_rect.position + Vector2(map_rect.size.x * 0.75, map_rect.size.y * 0.5),
+		map_rect.position + Vector2(map_rect.size.x * 0.5, map_rect.size.y * 0.7),
+	]
+	for candidate in candidates:
+		var clear := true
+		for marker in markers:
+			if candidate.distance_to(marker) < clearance:
+				clear = false
+				break
+		if clear:
+			return candidate
+	return map_rect.position + map_rect.size * 0.5
 
 
 func _frames(count: int) -> void:

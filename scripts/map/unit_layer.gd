@@ -46,6 +46,12 @@ const LABEL_SHADOW_COLOR := Color(0.01, 0.015, 0.03, 0.80)
 const SHADOW_COLOR := Color(0.0, 0.0, 0.0, 0.38)
 const VEHICLE_OUTLINE_COLOR := Color(0.015, 0.022, 0.035, 0.92)
 
+## Screen-space spacing used to fan overlapping vehicles apart, and the
+## finger/mouse radius that counts as touching a vehicle.
+const CLUSTER_SPACING_SCREEN := 14.0
+const HIT_RADIUS_SCREEN_TOUCH := 28.0
+const HIT_RADIUS_SCREEN_MOUSE := 16.0
+
 ## Vehicle silhouettes in marker-radius units, +X forward. They are rotated by
 ## the unit heading at draw time, so the same shape works at every zoom.
 const POLICE_BODY: Array[Vector2] = [
@@ -209,6 +215,87 @@ static func vehicle_palette(service: String) -> Dictionary:
 			return {"body": AMBULANCE_BODY_COLOR, "cabin": AMBULANCE_CABIN_COLOR, "light": Color(0.55, 1.0, 0.78)}
 		_:
 			return {"body": POLICE_BODY_COLOR, "cabin": POLICE_CABIN_COLOR, "light": Color(0.30, 0.64, 1.0)}
+
+
+## Fan-out offsets (world metres) for [param count] markers stacked on one
+## point, arranged on a ring so every vehicle keeps its own touch target.
+## The ring radius grows with the count to keep the circumference usable.
+static func cluster_offsets(count: int, zoom: float, spacing_px: float = CLUSTER_SPACING_SCREEN) -> Array[Vector2]:
+	var offsets: Array[Vector2] = []
+	if count <= 0:
+		return offsets
+	if count == 1:
+		offsets.append(Vector2.ZERO)
+		return offsets
+	var safe_zoom := maxf(zoom, 0.0001)
+	# Ring radius so the chord between neighbours is at least `spacing_px`.
+	var radius_px := maxf(spacing_px * 0.5, spacing_px / (2.0 * sin(PI / float(count))))
+	var radius := radius_px / safe_zoom
+	for index in count:
+		var angle := TAU * float(index) / float(count) - PI * 0.5
+		offsets.append(Vector2.from_angle(angle) * radius)
+	return offsets
+
+
+## Display position per unit id after fanning overlapping markers apart.
+## Three units parked on the same spot get three distinct, individually
+## tappable positions instead of one unselectable pile.
+static func cluster_display_positions(
+	rows: Array[Dictionary],
+	zoom: float,
+	spacing_px: float = CLUSTER_SPACING_SCREEN
+) -> Dictionary:
+	var positions := {}
+	var groups: Array[Dictionary] = []
+	var safe_zoom := maxf(zoom, 0.0001)
+	var threshold := spacing_px / safe_zoom
+	for row in rows:
+		var id := int(row.get("id", -1))
+		if id < 0:
+			continue
+		var point := _row_position(row)
+		var joined := false
+		for group in groups:
+			if point.distance_to(group["center"] as Vector2) <= threshold:
+				(group["ids"] as Array).append(id)
+				joined = true
+				break
+		if not joined:
+			groups.append({"center": point, "ids": [id]})
+	for group in groups:
+		var ids: Array = group["ids"]
+		var offsets := cluster_offsets(ids.size(), zoom, spacing_px)
+		for index in ids.size():
+			positions[ids[index]] = (group["center"] as Vector2) + offsets[index]
+	return positions
+
+
+## World-space touch radius for a zoom level (bigger for fingers than mice).
+static func hit_radius(zoom: float, touch: bool = true) -> float:
+	var pixels := HIT_RADIUS_SCREEN_TOUCH if touch else HIT_RADIUS_SCREEN_MOUSE
+	return pixels / maxf(zoom, 0.0001)
+
+
+## Nearest unit id to [param world] within [param max_distance] metres.
+## Ties break toward the lower id so a tap between two markers is stable.
+static func nearest_unit(
+	rows: Array[Dictionary],
+	display_positions: Dictionary,
+	world: Vector2,
+	max_distance: float
+) -> int:
+	var best := -1
+	var best_distance := maxf(max_distance, 0.0)
+	for row in rows:
+		var id := int(row.get("id", -1))
+		if id < 0:
+			continue
+		var point: Vector2 = display_positions.get(id, _row_position(row))
+		var distance := point.distance_to(world)
+		if distance < best_distance or (best >= 0 and is_equal_approx(distance, best_distance) and id < best):
+			best = id
+			best_distance = distance
+	return best
 
 
 ## Rows whose marker bounds intersect [param view], in world space.
