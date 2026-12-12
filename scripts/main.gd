@@ -1773,12 +1773,15 @@ func _resize_tabs(mode: String, dock: Dictionary) -> void:
 
 ## Large, thumb-friendly tabs for the phone tray.
 func _style_mobile_tabs() -> void:
-	_narrow_tabs.add_theme_font_size_override("font_size", 16)
+	# The Calls tab carries a live count ("Calls (3)"), so the five tabs must
+	# still fit the narrowest landscape tray (316 px) when it is at its widest.
+	# 15 px text with 4 px horizontal padding leaves headroom for two digits.
+	_narrow_tabs.add_theme_font_size_override("font_size", 15)
 	var selected := UiTheme.box(UiTheme.PANEL_ALT, UiTheme.POLICE, 0)
 	selected.border_width_bottom = 3
-	_narrow_tabs.add_theme_stylebox_override("tab_selected", UiTheme.padded(selected, 12, 14))
-	_narrow_tabs.add_theme_stylebox_override("tab_unselected", UiTheme.padded(UiTheme.box(UiTheme.BACKGROUND), 12, 14))
-	_narrow_tabs.add_theme_stylebox_override("tab_hovered", UiTheme.padded(UiTheme.box(UiTheme.PANEL_HOVER), 12, 14))
+	_narrow_tabs.add_theme_stylebox_override("tab_selected", UiTheme.padded(selected, 4, 14))
+	_narrow_tabs.add_theme_stylebox_override("tab_unselected", UiTheme.padded(UiTheme.box(UiTheme.BACKGROUND), 4, 14))
+	_narrow_tabs.add_theme_stylebox_override("tab_hovered", UiTheme.padded(UiTheme.box(UiTheme.PANEL_HOVER), 4, 14))
 
 
 ## Fifth tray tab with the secondary screens so nothing is unreachable on a
@@ -1886,8 +1889,10 @@ func _command_button(parent: Control, text: String, action: Callable) -> Button:
 	parent.add_child(button)
 	return button
 
-## Height reserved at the bottom of the map for the command bar.
-const COMMAND_BAR_HEIGHT := 72.0
+## Height reserved at the bottom of the map for the command bar. The bar's
+## content minimum is 74 px with phone font scaling, so 72 px let it overlap
+## the open tray by 2 px; 76 keeps a gap at every tested resolution.
+const COMMAND_BAR_HEIGHT := 76.0
 
 func _layout_command_bar(mode: String, dock: Dictionary) -> void:
 	if _command_bar == null:

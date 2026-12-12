@@ -18,24 +18,49 @@ extends SceneTree
 
 const PORTRAIT := Vector2i(480, 900)
 const LANDSCAPE := Vector2i(900, 480)
+## Tall modern phone (Samsung Galaxy S25 class): same narrow layout as
+## portrait but a very different aspect ratio, so it gets its own pass.
+const TALL_PHONE := Vector2i(1080, 2340)
 const DESKTOP := Vector2i(1280, 720)
 const SHOT_DIR := "/tmp/opencode/interaction"
 
 var _checks := 0
 var _failures: Array[String] = []
 var _shell: Control = null
+var _shot_dir := SHOT_DIR
+## Optional pass filter for iterating on one layout: portrait, landscape,
+## tall_phone or desktop. Empty runs every pass.
+var _only := ""
 ## Current position per finger, so multi-touch drags carry a real relative delta.
 var _touch_points: Dictionary = {}
 
 
 func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	var index := 0
+	while index < args.size():
+		match str(args[index]):
+			"--out":
+				index += 1
+				if index < args.size():
+					_shot_dir = str(args[index])
+			"--only":
+				index += 1
+				if index < args.size():
+					_only = str(args[index])
+		index += 1
 	_run.call_deferred()
 
 
 func _run() -> void:
-	await _run_portrait()
-	await _run_landscape()
-	await _run_desktop()
+	if _only.is_empty() or _only == "portrait":
+		await _run_portrait()
+	if _only.is_empty() or _only == "landscape":
+		await _run_landscape()
+	if _only.is_empty() or _only == "tall_phone":
+		await _run_tall_phone()
+	if _only.is_empty() or _only == "desktop":
+		await _run_desktop()
 	_finish()
 
 
@@ -163,7 +188,7 @@ func _run_portrait() -> void:
 	_check(incident.nature_known, "the nature is known after investigating")
 
 	await _ensure_drawer(shell)
-	shell._narrow_tabs.current_tab = shell._dispatch_panel.get_index()
+	await _select_tab(shell, shell._dispatch_panel)
 	await _frames(4)
 	var boxes: Dictionary = shell._dispatch_panel._checkboxes
 	_check(not boxes.is_empty(), "dispatch lists available units")
@@ -171,8 +196,9 @@ func _run_portrait() -> void:
 		await _save_shot("portrait")
 		shell.queue_free()
 		return
-	var unit_id := await _tick_first_needed_unit(shell, incident)
-	_check(unit_id >= 0, "a unit can be ticked for the call")
+	var team := await _tick_one_unit_per_service(shell, incident)
+	_check(not team.is_empty(), "units can be ticked for every needed service")
+	var unit_id := int(team[0]) if not team.is_empty() else -1
 	_check(shell._dispatch_panel.selected_unit_ids().has(unit_id), "tapping a unit ticks it")
 	# The floating DISPATCH button must follow the checkbox selection.
 	_check(not shell._touch_controls._dispatch_button.disabled, "touch DISPATCH enables when a unit is ticked")
@@ -184,7 +210,10 @@ func _run_portrait() -> void:
 	var dispatch_button: Button = shell._dispatch_panel._dispatch_button
 	_check(dispatch_button != null and not dispatch_button.disabled, "DISPATCH enables with a unit ticked")
 	await _click(dispatch_button)
-	_check(incident.assigned_units.has(unit_id), "DISPATCH assigns the ticked unit")
+	var all_assigned := not team.is_empty()
+	for id in team:
+		all_assigned = all_assigned and incident.assigned_units.has(id)
+	_check(all_assigned, "DISPATCH assigns the ticked team")
 	_check(shell._narrow_tabs.current_tab == shell._tactical_panel.get_index(), "dispatch hands off to Tactical")
 	_check(str(tutorial.current_step().get("action", "")) != "dispatch_unit", "tutorial advances after the real dispatch")
 
@@ -227,6 +256,8 @@ func _run_portrait() -> void:
 		await _save_shot("portrait")
 		shell.queue_free()
 		return
+	var team_ready := await _tick_until_team_on_scene(shell, incident.id)
+	_check(team_ready, "the whole needed team reaches the scene")
 	await _frames(30)
 	_check(shell._narrow_tabs.current_tab == shell._tactical_panel.get_index(), "arrival hands off to Tactical")
 	_check(shell._tactical_panel._danger_bar != null, "tactical shows a danger meter")
@@ -248,7 +279,7 @@ func _run_portrait() -> void:
 	_check(not shell._simulation.clock.paused, "touch pause button resumes the shift")
 	_check(not shell._hud._pause_button.button_pressed, "HUD pause button follows the touch resume")
 
-	shell._narrow_tabs.current_tab = shell._more_panel().get_index()
+	await _select_tab(shell, shell._more_panel())
 	await _frames(3)
 	var saves_button := _button_with_text(shell._more_tab, "SAVES")
 	_check(saves_button != null, "SAVES is reachable from the More tab")
@@ -287,10 +318,10 @@ func _run_portrait() -> void:
 			if restored_row != null:
 				await _click(restored_row)
 			_check(shell._selected_incident_id == incident.id, "the restored call can be selected again")
-			shell._narrow_tabs.current_tab = shell._tactical_panel.get_index()
+			await _select_tab(shell, shell._tactical_panel)
 			await _frames(2)
 
-	shell._narrow_tabs.current_tab = shell._more_panel().get_index()
+	await _select_tab(shell, shell._more_panel())
 	await _frames(3)
 	var fleet_button := _button_with_text(shell._more_tab, "FLEET")
 	if fleet_button != null:
@@ -311,18 +342,11 @@ func _run_portrait() -> void:
 	await _frames(2)
 	# Return to the Tactical tab after the Headquarters detour before looking
 	# for an enabled action - a player would have to open it too.
-	shell._narrow_tabs.current_tab = shell._tactical_panel.get_index()
+	await _select_tab(shell, shell._tactical_panel)
 	await _frames(3)
 
-	var action := _first_enabled_action(shell)
-	print("  DBG portrait action: incident=%d exists=%s stage=%s assigned=%s on_scene=%s actions=%d selected=%d" % [
-		incident.id, str(shell._simulation.incidents.has(incident.id)),
-		str(shell._simulation.incidents[incident.id].stage) if shell._simulation.incidents.has(incident.id) else "-",
-		str(incident.assigned_units),
-		str(shell._simulation.services_on_scene(incident)) if shell._simulation.incidents.has(incident.id) else "-",
-		shell._tactical_panel._actions_box.get_child_count(), shell._selected_incident_id,
-	])
-	_check(action != null, "a tactical action unlocks once a unit is on scene")
+	var action := await _wait_for_action(shell, incident.id)
+	_check(action != null, "a tactical action unlocks once the team is on scene")
 	if action != null:
 		var toasts_before: int = shell._toasts.entry_count()
 		await _click(action)
@@ -369,7 +393,7 @@ func _run_portrait() -> void:
 	var result := await _drive_to_resolution(shell, incident.id)
 	_check(result.get("closed", false), "call reaches a resolution")
 	if bool(result.get("closed", false)):
-		shell._narrow_tabs.current_tab = shell._tactical_panel.get_index()
+		await _select_tab(shell, shell._tactical_panel)
 		await _frames(4)
 		_check(shell._tactical_panel.result_visible(), "resolution card stays on screen")
 		var detail: String = shell._tactical_panel._result_detail.text
@@ -408,6 +432,9 @@ func _run_landscape() -> void:
 	await _click(speed_button)
 	var incident := await _wait_for_call(shell)
 	_check(incident != null, "landscape receives calls")
+	# The Calls tab title grows with the pending count; all five tabs must
+	# stay reachable after that.
+	_assert_tabs_fit(shell, "landscape with a call")
 	if incident == null:
 		await _save_shot("landscape")
 		shell.queue_free()
@@ -424,7 +451,7 @@ func _run_landscape() -> void:
 	_check(not shell._dialogue_panel.visible, "landscape dialogue completes by tapping")
 
 	await _ensure_drawer(shell)
-	shell._narrow_tabs.current_tab = shell._dispatch_panel.get_index()
+	await _select_tab(shell, shell._dispatch_panel)
 	await _frames(4)
 	_check(shell._dispatch_panel._available.size() > 0, "landscape dispatch lists units")
 	_check(not shell._dispatch_panel._checkboxes.is_empty(), "dispatch rows are real checkboxes")
@@ -449,34 +476,33 @@ func _run_landscape() -> void:
 					warned = true
 			_check(warned, "sending the wrong service warns about the wasted response")
 	# Then send the units the player judges right, ticking them one by one.
-	var correct_ids := await _tick_one_unit_per_service(shell, incident)
+	var correct_ids := await _dispatch_team(shell, incident)
 	_check(not correct_ids.is_empty(), "the player can tick individual units per service")
-	await _click(shell._dispatch_panel._dispatch_button)
 	var all_assigned := not correct_ids.is_empty()
 	for id in correct_ids:
 		all_assigned = all_assigned and incident.assigned_units.has(id)
-	print("  DBG landscape dispatch: correct=%s assigned=%s selected=%s button_disabled=%s available=%s" % [
-		str(correct_ids), str(incident.assigned_units), str(shell._dispatch_panel.selected_unit_ids()),
-		str(shell._dispatch_panel._dispatch_button.disabled), str(shell._dispatch_panel._available),
-	])
 	_check(all_assigned, "individually ticked units are dispatched")
 	var first_unit := int(correct_ids[0]) if not correct_ids.is_empty() else int(incident.assigned_units[0])
 	var arrived := await _tick_until_arrival(shell, incident.id, first_unit)
 	_check(arrived, "landscape unit arrives on scene")
 	if arrived and shell._simulation.incidents.has(incident.id):
+		await _tick_until_team_on_scene(shell, incident.id)
 		await _frames(20)
 		# Actions live in the Tactical tab; a player has to open it too.
-		shell._narrow_tabs.current_tab = shell._tactical_panel.get_index()
+		await _select_tab(shell, shell._tactical_panel)
 		await _frames(3)
-		var action := _first_enabled_action(shell)
+		var action := await _wait_for_action(shell, incident.id)
 		_check(action != null, "landscape tactical action unlocks")
 		if action != null:
 			await _click(action)
 
 	await _save_shot("landscape")
+	# A closing call focuses the Tactical result card; let that settle before
+	# moving to the More tab, otherwise the focus change steals the tab.
+	await _frames(10)
 
 	# Optional volume control lives on the More tab; cycle it with real taps.
-	shell._narrow_tabs.current_tab = shell._more_panel().get_index()
+	await _select_tab(shell, shell._more_panel())
 	await _frames(4)
 	if shell._audio_button != null:
 		await _click(shell._audio_button)
@@ -510,7 +536,7 @@ func _run_landscape() -> void:
 	await _frames(4)
 	_check(shell._simulation.clock.paused, "shift completion pauses the clock")
 	_check(shell._tactical_panel._next_button.text == "NEXT SHIFT", "shift summary offers the next shift")
-	shell._narrow_tabs.current_tab = shell._tactical_panel.get_index()
+	await _select_tab(shell, shell._tactical_panel)
 	await _frames(4)
 	_check(shell._tactical_panel._next_button.is_visible_in_tree(), "shift summary action is reachable")
 	_scroll_into_view(shell._tactical_panel._next_button)
@@ -518,6 +544,77 @@ func _run_landscape() -> void:
 	await _click(shell._tactical_panel._next_button)
 	_check(not shell._simulation.shift_complete, "next shift resets the completion state")
 	_check(not shell._simulation.clock.paused, "next shift resumes the clock")
+	shell.queue_free()
+	await _frames(6)
+
+
+# ---------------------------------------------------------------------------
+# Tall phone (1080x2340): the primary Android target aspect, still narrow.
+# ---------------------------------------------------------------------------
+
+func _run_tall_phone() -> void:
+	print("--- tall phone %dx%d ---" % [TALL_PHONE.x, TALL_PHONE.y])
+	var shell := await _boot(TALL_PHONE)
+	_check(shell._layout_mode == "narrow", "tall phone uses the narrow panel layout")
+	_check(shell._narrow_tabs != null and not shell._narrow_tabs.visible, "tall phone starts with the queue drawer closed")
+	_check(shell._command_bar.visible, "tall phone shows the map command bar")
+	_check(shell._drawer_button.visible, "the command bar offers the QUEUE button")
+	_check(shell._drawer_button.text.begins_with("QUEUE"), "the drawer button reports the queue, got '%s'" % shell._drawer_button.text)
+	await _ensure_drawer(shell)
+	_check(shell._narrow_tabs.visible, "QUEUE opens the tray on the tall phone")
+	_check(shell._narrow_tabs.offset_top < 0.0, "tall phone tray is docked at the bottom")
+	_check(shell._touch_controls.is_compact(), "tall phone uses the compact touch grid")
+	_assert_no_tray_overlap(shell, "tall phone")
+	_assert_tabs_fit(shell, "tall phone")
+	var touch_size: Vector2 = shell._touch_controls.button_size()
+	_check(touch_size.x >= 48.0 and touch_size.y >= 48.0, "tall phone touch buttons are >= 48 px")
+	# The command bar must not be buried under the tray.
+	var command_rect: Rect2 = shell._command_bar.get_global_rect()
+	var tray_rect: Rect2 = shell._narrow_tabs.get_global_rect()
+	_check(command_rect.end.y <= tray_rect.position.y + 1.0, "tall phone command bar sits above the tray")
+
+	shell._tutorial.skip()
+	var speed_button: Button = shell._hud._speed_button_by_value.get(4.0)
+	await _click(speed_button)
+	var incident := await _wait_for_call(shell)
+	_check(incident != null, "tall phone receives a call")
+	_assert_tabs_fit(shell, "tall phone with a call")
+	if incident == null:
+		await _save_shot("tall_phone")
+		shell.queue_free()
+		return
+	await _select_tab(shell, shell._incident_panel)
+	var row: Button = shell._incident_panel._row_buttons.get(incident.id)
+	_check(row != null, "tall phone call row is built")
+	if row != null:
+		await _click(row)
+	_check(shell._selected_incident_id == incident.id, "tall phone call row selects the call")
+	# Unknown location is shown honestly, never guessed on the map.
+	if not incident.location_known:
+		_check(shell._command_label.text.contains("LOCATION UNKNOWN"), "unknown location is labelled in the command bar")
+		_check(shell._incident_layer.incidents().is_empty(), "an unknown-location call is not drawn on the map")
+	_check(shell._answer_button.visible, "ANSWER is offered for the selected call")
+	await _click(shell._answer_button)
+	_check(shell._dialogue_panel.visible, "tall phone ANSWER opens the caller sheet")
+	var minimise := _find_button(shell._dialogue_panel, "MINIMISE")
+	if minimise != null:
+		await _click(minimise)
+	_check(not shell._dialogue_panel.visible, "tall phone MINIMISE keeps the call")
+	_check(shell._answer_button.text == "RESUME", "tall phone ANSWER becomes RESUME")
+	await _click(shell._answer_button)
+	_check(shell._dialogue_panel.visible, "tall phone RESUME reopens the call")
+	# A two-finger pinch still zooms at this aspect ratio.
+	var camera: MapCamera = shell._city_view.camera
+	var map_centre: Vector2 = shell._city_view.get_global_rect().get_center()
+	var zoom_before: float = camera.zoom_level()
+	await _touch_index(map_centre + Vector2(-60, 0), true, 0)
+	await _touch_index(map_centre + Vector2(60, 0), true, 1)
+	await _touch_drag_index(map_centre + Vector2(-120, 0), 0)
+	await _touch_drag_index(map_centre + Vector2(120, 0), 1)
+	_check(camera.zoom_level() > zoom_before, "tall phone pinch zooms the map")
+	await _touch_index(map_centre + Vector2(-120, 0), false, 0)
+	await _touch_index(map_centre + Vector2(120, 0), false, 1)
+	await _save_shot("tall_phone")
 	shell.queue_free()
 	await _frames(6)
 
@@ -574,15 +671,20 @@ func _run_desktop() -> void:
 		await _save_shot("desktop")
 		shell.queue_free()
 		return
-	var unit_id := await _tick_first_needed_unit(shell, incident)
-	_check(unit_id >= 0 and shell._dispatch_panel.selected_unit_ids().has(unit_id), "desktop mouse ticks a unit")
+	var desktop_team := await _tick_one_unit_per_service(shell, incident)
+	_check(not desktop_team.is_empty() and shell._dispatch_panel.selected_unit_ids().has(int(desktop_team[0])), "desktop mouse ticks a team")
 	await _click(shell._dispatch_panel._dispatch_button)
-	_check(incident.assigned_units.has(unit_id), "desktop dispatch assigns the unit")
+	var desktop_assigned := not desktop_team.is_empty()
+	for id in desktop_team:
+		desktop_assigned = desktop_assigned and incident.assigned_units.has(id)
+	_check(desktop_assigned, "desktop dispatch assigns the team")
+	var unit_id := int(desktop_team[0]) if not desktop_team.is_empty() else -1
 	var arrived := await _tick_until_arrival(shell, incident.id, unit_id)
 	_check(arrived, "desktop unit arrives on scene")
 	if arrived and shell._simulation.incidents.has(incident.id):
+		await _tick_until_team_on_scene(shell, incident.id)
 		await _frames(20)
-		var action := _first_enabled_action(shell)
+		var action := await _wait_for_action(shell, incident.id)
 		_check(action != null, "desktop tactical action unlocks")
 		if action != null:
 			await _click(action)
@@ -682,48 +784,102 @@ func _park_wrong_service_unit(shell: Control, incident: Incident) -> int:
 	return -1
 
 
-## Ticks the nearest unit whose service the call actually needs (falling back
-## to the nearest unit at all) and returns its id. The test makes the choice.
-func _tick_first_needed_unit(shell: Control, incident: Incident) -> int:
-	var fallback := -1
-	for row in shell._dispatch_panel._available:
-		var id := int(row.get("id", 0))
-		var box: CheckBox = shell._dispatch_panel._checkboxes.get(id)
-		if box == null:
-			continue
-		if fallback < 0:
-			fallback = id
-		if incident.definition.services.has(str(row.get("service", ""))):
-			await _click(box)
-			return id
-	if fallback >= 0:
-		var box: CheckBox = shell._dispatch_panel._checkboxes.get(fallback)
-		if box != null:
-			await _click(box)
-			return fallback
-	return -1
+## Ticks one checkbox like a player: scroll the row into the visible list first,
+## tap it, and require the checkbox to really be pressed afterwards. Returns
+## false when the tap missed instead of pretending the unit was selected.
+func _tick_checkbox(shell: Control, unit_id: int) -> bool:
+	var box: CheckBox = shell._dispatch_panel._checkboxes.get(unit_id)
+	if box == null:
+		return false
+	_scroll_into_view(box)
+	await _frames(2)
+	await _click(box)
+	if box.button_pressed:
+		return true
+	# The periodic refresh may have replaced the row between scroll and tap.
+	box = shell._dispatch_panel._checkboxes.get(unit_id)
+	if box == null:
+		return false
+	_scroll_into_view(box)
+	await _frames(2)
+	await _click(box)
+	return box.button_pressed
 
 
-## Ticks one available unit per service the call still needs and returns their
-## ids. The player (not the game) makes the choice; nothing is auto-selected.
+## Ticks one available unit for every service the call still needs. The test
+## reads the call and makes the choice; nothing is auto-selected.
 func _tick_one_unit_per_service(shell: Control, incident: Incident) -> Array[int]:
 	var ticked: Array[int] = []
 	var covered := {}
 	for unit_id in incident.assigned_units:
 		if shell._simulation.units.has(unit_id):
 			covered[shell._simulation.units[unit_id].service] = true
-	for row in shell._dispatch_panel._available:
-		var service := str(row.get("service", ""))
-		if not incident.definition.services.has(service) or covered.has(service):
+	for service in incident.definition.services:
+		if covered.has(service):
 			continue
-		var unit_id := int(row.get("id", 0))
-		var checkbox: CheckBox = shell._dispatch_panel._checkboxes.get(unit_id)
-		if checkbox == null:
-			continue
-		await _click(checkbox)
-		ticked.append(unit_id)
-		covered[service] = true
+		for row in shell._dispatch_panel._available:
+			if str(row.get("service", "")) != service:
+				continue
+			var unit_id := int(row.get("id", 0))
+			if await _tick_checkbox(shell, unit_id):
+				ticked.append(unit_id)
+				covered[service] = true
+			break
 	return ticked
+
+
+## Ticks a whole team for the call (one unit per needed service) and dispatches
+## it through the DISPATCH button. Returns the ids that were really assigned.
+func _dispatch_team(shell: Control, incident: Incident) -> Array[int]:
+	if shell._narrow_tabs != null:
+		await _ensure_drawer(shell)
+		await _select_tab(shell, shell._dispatch_panel)
+	await _frames(2)
+	# A player waits for a free unit of a needed service instead of tapping a
+	# row that is not there yet (or is already busy on another call).
+	for i in 120:
+		var covered := {}
+		for unit_id in incident.assigned_units:
+			if shell._simulation.units.has(unit_id):
+				covered[shell._simulation.units[unit_id].service] = true
+		var has_all := true
+		for service in incident.definition.services:
+			if covered.has(service):
+				continue
+			var found := false
+			for row in shell._dispatch_panel._available:
+				if str(row.get("service", "")) == service:
+					found = true
+					break
+			if not found:
+				has_all = false
+				break
+		if has_all:
+			break
+		shell._simulation.tick(1.0)
+		await process_frame
+	var assigned: Array[int] = []
+	var attempts := 0
+	while attempts < 3:
+		attempts += 1
+		var ticked := await _tick_one_unit_per_service(shell, incident)
+		if ticked.is_empty():
+			break
+		var button: Button = shell._dispatch_panel._dispatch_button
+		if button == null or button.disabled:
+			break
+		await _click(button)
+		for id in ticked:
+			if incident.assigned_units.has(id):
+				assigned.append(id)
+		if not assigned.is_empty():
+			break
+		# A unit may have been taken between the tick and the tap; wait for
+		# the station to free another one and retry like the player would.
+		for i in 60:
+			shell._simulation.tick(1.0)
+		await _frames(2)
+	return assigned
 
 
 ## Sends one unit for every service the call still lacks, through the UI.
@@ -737,17 +893,34 @@ func _request_missing_services(shell: Control, incident_id: int) -> void:
 	for unit_id in incident.assigned_units:
 		if shell._simulation.units.has(unit_id):
 			covered[shell._simulation.units[unit_id].service] = true
-	var missing := false
+	var missing: Array[String] = []
 	for service in incident.definition.services:
 		if not covered.has(service):
-			missing = true
-	if not missing:
+			missing.append(service)
+	if missing.is_empty():
 		return
-	if shell._narrow_tabs != null:
-		shell._narrow_tabs.current_tab = shell._dispatch_panel.get_index()
+	await _ensure_drawer(shell)
+	await _select_tab(shell, shell._dispatch_panel)
 	await _frames(2)
+	# A busy shift can have every engine out on another call; a player waits
+	# for one to free up instead of pretending the call is covered.
+	for i in 120:
+		var has_all := true
+		for service in missing:
+			var found := false
+			for row in shell._dispatch_panel._available:
+				if str(row.get("service", "")) == service:
+					found = true
+					break
+			if not found:
+				has_all = false
+				break
+		if has_all:
+			break
+		shell._simulation.tick(1.0)
+		await process_frame
 	var ids := await _tick_one_unit_per_service(shell, incident)
-	if not ids.is_empty():
+	if not ids.is_empty() and not shell._dispatch_panel._dispatch_button.disabled:
 		await _click(shell._dispatch_panel._dispatch_button)
 
 
@@ -762,6 +935,56 @@ func _tick_until_arrival(shell: Control, incident_id: int, unit_id: int) -> bool
 	return false
 
 
+## Waits until every service the call needs has a unit on scene (or already
+## responded), ticking the world forward like a fast-forwarding player.
+func _tick_until_team_on_scene(shell: Control, incident_id: int) -> bool:
+	for i in 240:
+		if not shell._simulation.incidents.has(incident_id):
+			print("  team wait: call %d closed before every service arrived" % incident_id)
+			return false
+		var incident: Incident = shell._simulation.incidents[incident_id]
+		var on_scene: Dictionary = shell._simulation.services_on_scene(incident)
+		var ready := true
+		for service in incident.definition.services:
+			if int(on_scene.get(service, 0)) <= 0 and not incident.responded_services.has(service):
+				ready = false
+		if ready:
+			return true
+		shell._simulation.tick(1.0)
+		await process_frame
+	if shell._simulation.incidents.has(incident_id):
+		var stuck: Incident = shell._simulation.incidents[incident_id]
+		print("  team wait timed out for %d: needed=%s on_scene=%s assigned=%s stage=%s danger=%.0f" % [
+			incident_id, str(stuck.definition.services),
+			str(shell._simulation.services_on_scene(stuck)), str(stuck.assigned_units),
+			stuck.stage, stuck.danger,
+		])
+	return false
+
+
+## Ticks time until the Tactical panel offers an enabled action for the call.
+func _wait_for_action(shell: Control, incident_id: int) -> Button:
+	for i in 240:
+		if not shell._simulation.incidents.has(incident_id):
+			return null
+		shell._on_incident_selected(incident_id)
+		await _frames(2)
+		var action := _first_enabled_action(shell)
+		if action != null:
+			return action
+		shell._simulation.tick(1.0)
+		await process_frame
+	if shell._simulation.incidents.has(incident_id):
+		var stuck: Incident = shell._simulation.incidents[incident_id]
+		var reasons: Array[String] = []
+		for row in shell._tactical_panel._actions:
+			reasons.append("%s:%s" % [str(row.get("id", "")), str(row.get("reason", ""))])
+		print("  no action for call %d: stage=%s on_scene=%s actions=%s" % [
+			incident_id, stuck.stage, str(shell._simulation.services_on_scene(stuck)), str(reasons)
+		])
+	return null
+
+
 ## Runs whatever tactical actions are currently enabled until the call closes.
 ## Missing services are dispatched by ticking their unit individually, exactly
 ## like a player, so the call can actually reach complete coverage.
@@ -774,7 +997,7 @@ func _drive_to_resolution(shell: Control, incident_id: int) -> Dictionary:
 		await _frames(2)
 		await _request_missing_services(shell, incident_id)
 		if shell._narrow_tabs != null:
-			shell._narrow_tabs.current_tab = shell._tactical_panel.get_index()
+			await _select_tab(shell, shell._tactical_panel)
 		var action := _first_enabled_action(shell)
 		if action != null:
 			await _click(action)
@@ -803,7 +1026,12 @@ func _drive_to_resolution(shell: Control, incident_id: int) -> Dictionary:
 func _click(control: Control) -> void:
 	if control == null or not control.is_visible_in_tree():
 		return
-	var pos := _to_window(control.get_global_rect().get_center())
+	await _click_at(control.get_global_rect().get_center())
+
+
+## Clicks a logical viewport point through the same pointer pipeline.
+func _click_at(global_position: Vector2) -> void:
+	var pos := _to_window(global_position)
 	var motion := InputEventMouseMotion.new()
 	motion.position = pos
 	motion.global_position = pos
@@ -905,11 +1133,40 @@ func _ensure_drawer(shell: Control) -> void:
 	await _frames(3)
 
 
+## Switches the phone tray by tapping the real TabBar tab, exactly like a
+## player, instead of writing `current_tab` behind the UI's back.
+func _select_tab(shell: Control, panel: Control) -> void:
+	if shell._narrow_tabs == null or panel == null:
+		return
+	if not shell._narrow_tabs.visible:
+		await _ensure_drawer(shell)
+	var tab_bar: TabBar = shell._narrow_tabs.get_tab_bar()
+	var index: int = shell._narrow_tabs.get_tab_idx_from_control(panel)
+	if tab_bar == null or index < 0:
+		return
+	if shell._narrow_tabs.current_tab == index:
+		return
+	var rect := tab_bar.get_tab_rect(index)
+	if rect.size.x <= 0.0:
+		print("  tab %d is clipped out of the tab bar and cannot be tapped" % index)
+		return
+	await _click_at(tab_bar.get_global_rect().position + rect.get_center())
+	if shell._narrow_tabs.current_tab != index:
+		var rects: Array[String] = []
+		for i in tab_bar.tab_count:
+			rects.append("%d=%s" % [i, str(tab_bar.get_tab_rect(i))])
+		print("  tab tap missed: wanted %d got %d at %s (bar %s) rects=%s" % [
+			index, shell._narrow_tabs.current_tab,
+			str(tab_bar.get_global_rect().position + rect.get_center()), str(tab_bar.get_global_rect()),
+			str(rects),
+		])
+
+
 ## Selects a call in the list and opens its sheet with ANSWER.
 func _open_call(shell: Control, incident: Incident) -> bool:
 	await _ensure_drawer(shell)
 	if shell._narrow_tabs != null and shell._narrow_tabs.visible:
-		shell._narrow_tabs.current_tab = shell._incident_panel.get_index()
+		await _select_tab(shell, shell._incident_panel)
 	await _frames(2)
 	var row: Button = shell._incident_panel._row_buttons.get(incident.id)
 	if row == null:
@@ -1029,8 +1286,15 @@ func _assert_tabs_fit(shell: Control, label: String) -> void:
 		return
 	var fits := true
 	var widest := 0.0
+	var previous_end := 0.0
 	for index in tab_bar.tab_count:
 		var rect := tab_bar.get_tab_rect(index)
+		# A tab clipped out of the bar reports a zero rect: it is unreachable.
+		if rect.size.x <= 0.0:
+			fits = false
+		if index > 0 and rect.position.x < previous_end - 0.5:
+			fits = false
+		previous_end = maxf(previous_end, rect.end.x)
 		widest = maxf(widest, rect.end.x)
 		if rect.end.x > tab_bar.size.x + 1.0:
 			fits = false
@@ -1085,8 +1349,8 @@ func _save_shot(label: String) -> void:
 	var image := root.get_texture().get_image()
 	if image == null:
 		return
-	DirAccess.make_dir_recursive_absolute(SHOT_DIR)
-	var path := "%s/%s.png" % [SHOT_DIR, label]
+	DirAccess.make_dir_recursive_absolute(_shot_dir)
+	var path := "%s/%s.png" % [_shot_dir, label]
 	image.save_png(path)
 	print("saved ", path, " ", image.get_width(), "x", image.get_height())
 
