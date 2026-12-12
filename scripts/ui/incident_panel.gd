@@ -13,6 +13,9 @@ var _row_buttons: Dictionary = {}
 ## Per-row label references so a refresh can update text in place. Rebuilding
 ## the buttons under a finger loses the tap between press and release.
 var _row_refs: Dictionary = {}
+## id of the row currently held down, or -1. While a row is pressed the list
+## defers structural changes so the release still reaches the same button.
+var _pointer_row_id := -1
 
 
 func _build_ui() -> void:
@@ -55,24 +58,38 @@ func set_incidents(rows: Array[Dictionary]) -> void:
 		_incidents.append(row.duplicate())
 	# The simulation refreshes this list several times per second. Recreating
 	# the row buttons under the player's finger loses the tap between press
-	# and release, so only rebuild when the row set or its order changed;
-	# otherwise update the existing labels in place.
+	# and release, so keep the existing buttons whenever the same calls are
+	# shown: reorder them and update their labels in place. Structural changes
+	# wait until the finger is lifted.
 	var sorted := sort_incidents(_incidents)
-	if _matches_rows(sorted):
+	if _same_rows(sorted):
+		if _pointer_row_id < 0:
+			_sync_row_order(sorted)
 		_update_rows(sorted)
-	else:
+	elif _pointer_row_id < 0:
 		_rebuild()
 
 
-func _matches_rows(sorted: Array[Dictionary]) -> bool:
+## True when every sorted row already has a live button (order may differ).
+func _same_rows(sorted: Array[Dictionary]) -> bool:
 	if sorted.size() != _row_buttons.size():
 		return false
-	var index := 0
-	for id in _row_buttons:
-		if int(sorted[index].get("id", 0)) != int(id):
+	for row in sorted:
+		if not _row_buttons.has(int(row.get("id", 0))):
 			return false
-		index += 1
 	return true
+
+
+## Reorders existing row buttons to match the live sort without recreating
+## them, so a tap in progress is never dropped.
+func _sync_row_order(sorted: Array[Dictionary]) -> void:
+	var index := 0
+	for row in sorted:
+		var id := int(row.get("id", 0))
+		var button: Button = _row_buttons.get(id)
+		if button != null and is_instance_valid(button) and button.get_index() != index:
+			_list.move_child(button, index)
+		index += 1
 
 
 func _update_rows(sorted: Array[Dictionary]) -> void:
@@ -123,6 +140,7 @@ func select(id: int) -> void:
 func _rebuild() -> void:
 	if _list == null:
 		return
+	_pointer_row_id = -1
 	_clear_children(_list)
 	_row_buttons.clear()
 	_row_refs.clear()
@@ -153,6 +171,8 @@ func _make_row(row: Dictionary) -> Button:
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.custom_minimum_size = Vector2(0.0, _row_height())
 	button.toggled.connect(_on_row_toggled.bind(id))
+	button.button_down.connect(_on_row_pressed.bind(id))
+	button.button_up.connect(_on_row_released.bind(id))
 	UiTheme.style_list_row(button)
 	_row_buttons[id] = button
 
@@ -254,6 +274,15 @@ func _on_row_toggled(pressed: bool, id: int) -> void:
 		return
 	_selected_id = id
 	incident_selected.emit(id)
+
+
+func _on_row_pressed(id: int) -> void:
+	_pointer_row_id = id
+
+
+func _on_row_released(id: int) -> void:
+	if _pointer_row_id == id:
+		_pointer_row_id = -1
 
 
 func _on_layout_mode_changed(_mode: String) -> void:

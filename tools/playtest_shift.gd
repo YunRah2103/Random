@@ -252,6 +252,16 @@ func _work_call(shell: Control, incident: Incident, label: String, shot_dispatch
 			if is_instance_valid(row):
 				await _click(row)
 	_check(shell._selected_incident_id == incident_id, "%s tapping the call row selects it" % label)
+	if shell._selected_incident_id != incident_id:
+		var live: Button = shell._incident_panel._row_buttons.get(incident_id)
+		var hovered: Control = root.gui_get_hovered_control()
+		print("  row tap missed call %d: row=%s rect=%s hovered=%s incident_alive=%s" % [
+			incident_id,
+			str(live != null),
+			str(live.get_global_rect() if live != null else Rect2()),
+			str(hovered.name if hovered != null else "<none>"),
+			str(sim.incidents.has(incident_id)),
+		])
 	if not sim.incidents.has(incident_id):
 		outcome["closed"] = true
 		return outcome
@@ -267,7 +277,18 @@ func _work_call(shell: Control, incident: Incident, label: String, shot_dispatch
 				str(shell._answer_button.text if shell._answer_button != null else ""),
 			])
 		await _click(shell._answer_button)
-	_check(shell._dialogue_panel.visible, "%s ANSWER opens the caller dialogue" % label)
+	if not shell._dialogue_panel.visible and sim.incidents.has(incident_id):
+		var pending: Incident = sim.incidents[incident_id]
+		print("  ANSWER did not open call %d: caller_left=%s nature=%s location=%s dialogue_finished=%s answers=%d button_enabled=%s" % [
+			incident_id,
+			str(pending.caller_left),
+			str(pending.nature_known),
+			str(pending.location_known),
+			str(pending.dialogue != null and pending.dialogue.is_finished()),
+			pending.intake_choices().size(),
+			str(shell._answer_button != null and not shell._answer_button.disabled),
+		])
+	_check(shell._dialogue_panel.visible or not sim.incidents.has(incident_id), "%s ANSWER opens the caller dialogue" % label)
 
 	# Answer every intake question and dialogue node with real taps.
 	var guard := 0
@@ -386,6 +407,10 @@ func _work_call(shell: Control, incident: Incident, label: String, shot_dispatch
 		if not sim.incidents.has(incident_id) or sim.shift_complete:
 			break
 		await _focus_tab(shell, shell._tactical_panel)
+		# The call can close while the tab is being focused; never index a
+		# freed incident.
+		if not sim.incidents.has(incident_id) or sim.shift_complete:
+			break
 		shell._show_incident(sim.incidents[incident_id])
 		await _frames(2)
 		var action := _first_enabled_action(shell)
