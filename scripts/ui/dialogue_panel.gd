@@ -15,6 +15,11 @@ var _last_line := ""
 var _call_scroll: ScrollContainer
 var _voice_enabled := true
 var _voice_button: Button
+var _voice_index := 0
+var _voice_pitch := 1.0
+var _voice_rate := 1.0
+var _call_history: Dictionary = {}
+var _current_call := ""
 
 
 func _build_ui() -> void:
@@ -93,6 +98,7 @@ func show_call(text: String, choices: Array[Dictionary]) -> void:
 		button.tooltip_text = response
 		var response_label := _label(response, 15)
 		response_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		response_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		response_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		response_label.offset_left = 8
 		response_label.offset_right = -8
@@ -107,7 +113,7 @@ func show_call(text: String, choices: Array[Dictionary]) -> void:
 		button.pressed.connect(_on_choice_pressed.bind(index))
 		_choices_box.add_child(button)
 	if choices.is_empty():
-		var empty := _label("No response options.", UiTheme.FONT_SIZE_SM, UiTheme.MUTED)
+		var empty := _label("Call complete — continue on the map.", UiTheme.FONT_SIZE_SM, UiTheme.MUTED)
 		_choices_box.add_child(empty)
 	visible = true
 	if is_inside_tree() and _choices_box.get_child_count() > 0:
@@ -162,8 +168,15 @@ func _on_layout_mode_changed(mode: String) -> void:
 
 
 func begin_call(title: String) -> void:
-	_transcript = ""
-	_last_line = ""
+	if not _current_call.is_empty():
+		_call_history[_current_call] = {"transcript": _transcript, "last_line": _last_line}
+	_current_call = title
+	var history: Dictionary = _call_history.get(title, {})
+	_transcript = str(history.get("transcript", ""))
+	_last_line = str(history.get("last_line", ""))
+	_voice_index = posmod(title.hash(), 97)
+	_voice_pitch = 0.90 + float(_voice_index % 5) * 0.05
+	_voice_rate = 0.92 + float(_voice_index % 7) * 0.04
 	if _title != null:
 		_title.text = "112 | " + title
 
@@ -202,4 +215,4 @@ func _speak_caller(text: String) -> void:
 		return
 	var voices := DisplayServer.tts_get_voices_for_language("en")
 	if not voices.is_empty():
-		DisplayServer.tts_speak(text, voices[0], 85, 1.0, 1.05, 0, true)
+		DisplayServer.tts_speak(text, voices[_voice_index % voices.size()], 85, _voice_pitch, _voice_rate, 0, true)
