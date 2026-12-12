@@ -280,3 +280,27 @@ func test_setup_does_not_duplicate_fleet() -> String:
 	var sim := _make_sim(22)
 	sim.setup(CityMapData.generate_synthetic(5, Vector2(900, 700)), "normal", 22)
 	return "" if sim.units.size() == 12 and sim.incidents.is_empty() else "starting a new game must not duplicate the fleet"
+
+func test_investigative_call_requires_location() -> String:
+	var sim := _make_sim(31)
+	sim.investigative_calls = true
+	sim._spawn_incident()
+	var incident: Incident = sim.incidents.values()[0]
+	if incident.nature_known or incident.location_known:
+		return "first investigative call must hide type and location"
+	var ids: Array[int] = [1]
+	if sim.dispatch_units(incident.id, ids):
+		return "cannot dispatch to an unknown location"
+	if not sim.available_units_for(incident.id).is_empty():
+		return "cannot suggest a team before collecting information"
+	var reply := sim.answer_call(incident.id, 0)
+	if not incident.location_known or incident.nature_known or str(reply.get("text", "")).is_empty():
+		return "location question must reveal only the address"
+	sim.answer_call(incident.id, 0)
+	if not incident.nature_known or incident.intake_choices().is_empty():
+		return "nature question must reveal the scenario and its choices"
+	var snapshot := incident.to_dict()
+	var restored := Incident.from_dict(snapshot, incident.definition)
+	if not restored.location_known or not restored.nature_known:
+		return "triage state must survive saving"
+	return ""

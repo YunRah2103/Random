@@ -376,6 +376,8 @@ func _start_shift(mode: String, difficulty: String) -> void:
 	_incident_rows.clear()
 	_scene_counts.clear()
 	_alarmed.clear()
+	_simulation.investigative_calls = true
+	_simulation.auto_dispatch_enabled = false
 	_simulation.start()
 	if _city_view.camera != null:
 		_city_view.camera.fit_to_bounds()
@@ -498,7 +500,7 @@ func _on_incident_created(incident: Incident) -> void:
 	if _audio != null:
 		_audio.play("call_alert")
 	if _toasts != null:
-		_toasts.push("Incoming call: %s" % incident.definition.title, "call", 3.0)
+		_toasts.push("Incoming call: %s" % incident.public_title(), "call", 3.0)
 	_refresh_hint()
 	_on_incident_changed(incident)
 	_ui_refresh_accum = 0.0
@@ -639,6 +641,14 @@ func _on_incident_selected(id: int) -> void:
 
 
 func _show_incident(incident: Incident) -> void:
+	if not incident.nature_known:
+		_dispatch_panel.set_incident({"id": incident.id, "title": incident.public_title()})
+		_dispatch_panel.set_available([])
+		_dispatch_panel.set_status("Answer the call to assess the situation.")
+		_tactical_panel.set_incident({})
+		_tactical_panel.set_actions([])
+		_refresh_command_bar()
+		return
 	_dispatch_panel.set_incident({
 		"id": incident.id,
 		"title": incident.definition.title,
@@ -1128,13 +1138,15 @@ func _update_unit_layer(delta: float) -> void:
 	if _incident_layer != null:
 		var incident_rows: Array[Dictionary] = []
 		for incident in _simulation.incidents.values():
+			if not incident.location_known:
+				continue
 			incident_rows.append({
 				"id": incident.id,
 				"position": incident.position,
-				"severity": incident.severity,
-				"title": incident.definition.title,
+				"severity": incident.severity if incident.nature_known else 1,
+				"title": incident.public_title(),
 				"stage": incident.stage,
-				"kind": incident.definition.kind,
+				"kind": incident.definition.kind if incident.nature_known else "",
 			})
 		_incident_layer.set_zoom_level(_city_view.camera.zoom_level())
 		_incident_layer.set_view_rect(_city_view.camera.visible_world_rect())
@@ -1207,7 +1219,7 @@ func _on_dialogue_choice(index: int) -> void:
 		_dialogue_panel.close_panel()
 		return
 	var incident: Incident = _simulation.incidents[call_id]
-	var choices := incident.dialogue.choices()
+	var choices := incident.intake_choices()
 	if index < 0 or index >= choices.size():
 		return
 	_dialogue_panel.record_response(str(choices[index].get("text", "")))
@@ -1236,7 +1248,7 @@ func _is_dialogue_finished(incident_id: int) -> bool:
 	if not _simulation.incidents.has(incident_id):
 		return true
 	var incident: Incident = _simulation.incidents[incident_id]
-	return incident.dialogue == null or incident.dialogue.is_finished()
+	return incident.dialogue == null or (incident.nature_known and incident.location_known and incident.dialogue.is_finished())
 
 
 func _on_speed_changed(speed: float) -> void:
@@ -1306,11 +1318,11 @@ func _refresh_units() -> void:
 func _incident_row(incident: Incident) -> Dictionary:
 	return {
 		"id": incident.id,
-		"title": incident.definition.title,
-		"severity": incident.severity,
-		"district": _simulation.city.district_at(incident.position) if _simulation.city else "",
+		"title": incident.public_title(),
+		"severity": incident.severity if incident.nature_known else 1,
+		"district": (_simulation.city.district_at(incident.position) if _simulation.city else "") if incident.location_known else "Location unknown",
 		"elapsed": int(incident.elapsed_minutes),
-		"services": incident.definition.services,
+		"services": incident.definition.services if incident.nature_known else [],
 		"stage": incident.stage,
 		"casualties": incident.casualties,
 		"danger": incident.danger,
@@ -1426,6 +1438,8 @@ func _on_map_tapped(world_position: Vector2) -> void:
 	var best_incident := -1
 	var incident_distance := tolerance
 	for incident in _simulation.incidents.values():
+		if not incident.location_known:
+			continue
 		var distance: float = incident.position.distance_to(world_position)
 		if distance < incident_distance:
 			best_incident = incident.id
@@ -1469,7 +1483,7 @@ func _on_touch_centre() -> void:
 		return
 	if _selected_unit_id >= 0 and _simulation.units.has(_selected_unit_id):
 		_city_view.camera.centre_on(_simulation.units[_selected_unit_id].position)
-	elif _selected_incident_id >= 0 and _simulation.incidents.has(_selected_incident_id):
+	elif _selected_incident_id >= 0 and _simulation.incidents.has(_selected_incident_id) and _simulation.incidents[_selected_incident_id].location_known:
 		_city_view.camera.centre_on(_simulation.incidents[_selected_incident_id].position)
 	else:
 		_city_view.camera.fit_to_bounds()
@@ -1772,19 +1786,19 @@ func _refresh_command_bar() -> void:
 	if unit != null:
 		text = "%s | %s" % [unit.unit_name, "Tap incident to send" if unit.is_available() else unit.state.replace("_", " ")]
 	elif call != null:
-		text = "%s | P%d" % [call.definition.title, call.severity]
-	if call != null and unit == null:
-		var district := _simulation.city.district_at(call.position) if _simulation.city != null else ""
+		text = call.public_title() if not call.nature_known else "%s | P%d" % [call.public_title(), call.severity]
+	if call != null and unit == null and call.nature_known:
+		var district := (_simulation.city.district_at(call.position) if _simulation.city != null else "") if call.location_known else "Location unknown"
 		var services: Array[String] = []
 		for service in call.definition.services:
 			services.append(UiTheme.service_short_name(service))
 		text += " | " + "/".join(services) + " | " + district
 	_command_label.text = text
 	_drawer_button.text = "HIDE" if _drawer_open else "QUEUE %d" % _simulation.incidents.size()
-	_answer_button.disabled = call == null or call.dialogue == null or call.dialogue.is_finished()
+	_answer_button.disabled = call == null or _is_dialogue_finished(call.id)
 	_answer_button.text = "RESUME" if call != null and _dialogue_incident_id == call.id else "ANSWER"
-	_team_button.disabled = call == null
-	_team_button.visible = call != null
+	_team_button.disabled = call == null or not call.location_known or not call.nature_known
+	_team_button.visible = call != null and call.location_known and call.nature_known
 	_answer_button.visible = call != null
 	_clear_button.disabled = unit == null
 
@@ -1797,12 +1811,12 @@ func _clear_command_unit() -> void:
 
 func _answer_selected_call() -> void:
 	var incident: Incident = _simulation.incidents.get(_selected_incident_id)
-	if incident == null or incident.dialogue == null or incident.dialogue.is_finished():
+	if incident == null or _is_dialogue_finished(incident.id):
 		return
 	if _dialogue_incident_id != incident.id:
-		_dialogue_panel.begin_call(incident.definition.title)
+		_dialogue_panel.begin_call("CALL #%03d" % incident.id)
 	_dialogue_incident_id = incident.id
-	_dialogue_panel.show_call(incident.dialogue.current_text(), incident.dialogue.choices())
+	_dialogue_panel.show_call(incident.caller_text(), incident.intake_choices())
 	if _audio != null:
 		_audio.play("radio_squelch")
 	if _tutorial != null:
@@ -1845,6 +1859,8 @@ func _on_unit_dropped(unit_id: int, world: Vector2) -> void:
 	var best := -1
 	var distance := 26.0 / maxf(_city_view.camera.zoom_level(), 0.001)
 	for call in _simulation.incidents.values():
+		if not call.location_known:
+			continue
 		var d: float = call.position.distance_to(world)
 		if d < distance:
 			best = call.id

@@ -13,6 +13,8 @@ var _title: Label
 var _transcript := ""
 var _last_line := ""
 var _call_scroll: ScrollContainer
+var _voice_enabled := true
+var _voice_button: Button
 
 
 func _build_ui() -> void:
@@ -35,7 +37,13 @@ func _build_ui() -> void:
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_title.clip_text = true
 	header.add_child(_title)
-	header.add_child(_spacer())
+	_voice_button = Button.new()
+	_voice_button.text = "VOICE"
+	_voice_button.toggle_mode = true
+	_voice_button.set_pressed_no_signal(true)
+	_voice_button.custom_minimum_size.y = 44
+	_voice_button.toggled.connect(_toggle_voice)
+	header.add_child(_voice_button)
 
 	var close_button := Button.new()
 	close_button.text = "MINIMISE"
@@ -74,6 +82,7 @@ func show_call(text: String, choices: Array[Dictionary]) -> void:
 	if text != _last_line:
 		_transcript += "CALLER: " + text + "\n\n"
 		_last_line = text
+		_speak_caller(text)
 	_caller_label.text = _transcript
 	call_deferred("_scroll_to_latest")
 	_clear_children(_choices_box)
@@ -111,6 +120,8 @@ func close_panel() -> void:
 	if not visible:
 		return
 	visible = false
+	if _voice_enabled and DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH):
+		DisplayServer.tts_stop()
 	closed.emit()
 
 
@@ -176,3 +187,19 @@ func _scroll_to_latest() -> void:
 
 func record_system(text: String) -> void:
 	_transcript += text + "\n\n"
+
+func _toggle_voice(enabled: bool) -> void:
+	_voice_enabled = enabled
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH):
+		return
+	if enabled:
+		_speak_caller(_last_line)
+	else:
+		DisplayServer.tts_stop()
+
+func _speak_caller(text: String) -> void:
+	if not _voice_enabled or text.is_empty() or not DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH):
+		return
+	var voices := DisplayServer.tts_get_voices_for_language("en")
+	if not voices.is_empty():
+		DisplayServer.tts_speak(text, voices[0], 85, 1.0, 1.05, 0, true)

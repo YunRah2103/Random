@@ -159,6 +159,11 @@ var casualties: int = 0
 var assigned_units: Array[int] = []
 var dialogue: CallDialogue = null
 var progress_minutes: float = 0.0
+var intake_required := false
+var location_known := true
+var nature_known := true
+var caller_intro := ""
+var call_address := ""
 
 ## Tactical state: performed actions, cooldowns, scenario flags and fire water.
 var flags: Dictionary = {}
@@ -503,6 +508,11 @@ func to_dict() -> Dictionary:
 		"emitted_milestones": _emitted_milestones.duplicate(true),
 		"applied_call_flags": _applied_call_flags.duplicate(true),
 		"dialogue": dialogue.state_dict() if dialogue != null else {},
+		"intake_required": intake_required,
+		"location_known": location_known,
+		"nature_known": nature_known,
+		"caller_intro": caller_intro,
+		"call_address": call_address,
 	}
 
 
@@ -510,6 +520,11 @@ func to_dict() -> Dictionary:
 ## entry matching the saved definition id (null keeps a placeholder title).
 static func from_dict(data: Dictionary, p_definition: IncidentDefinition) -> Incident:
 	var incident := Incident.new(p_definition, int(data.get("id", 0)), int(data.get("severity", 1)))
+	incident.intake_required = bool(data.get("intake_required", false))
+	incident.location_known = bool(data.get("location_known", true))
+	incident.nature_known = bool(data.get("nature_known", true))
+	incident.caller_intro = str(data.get("caller_intro", ""))
+	incident.call_address = str(data.get("call_address", ""))
 	var position_raw: Variant = data.get("position", [0.0, 0.0])
 	if position_raw is Array and position_raw.size() >= 2:
 		incident.position = Vector2(float(position_raw[0]), float(position_raw[1]))
@@ -547,3 +562,24 @@ static func _dict_copy(raw: Variant) -> Dictionary:
 	if raw is Dictionary:
 		return (raw as Dictionary).duplicate(true)
 	return {}
+
+func public_title() -> String:
+	return definition.title if nature_known else "Unclassified emergency call"
+
+func intake_choices() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if not location_known:
+		result.append({"text": "Where exactly are you?", "intake": "location"})
+	if not nature_known:
+		result.append({"text": "Tell me what's happened.", "intake": "nature"})
+	if nature_known and dialogue != null:
+		for choice in dialogue.choices():
+			result.append(choice)
+	if not location_known and not nature_known:
+		result.append({"text": "Stay on the line. Take a moment.", "intake": "delay"})
+	return result
+
+func caller_text() -> String:
+	if not nature_known:
+		return caller_intro
+	return dialogue.current_text() if dialogue != null else ""
