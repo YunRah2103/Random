@@ -159,6 +159,11 @@ var casualties: int = 0
 var assigned_units: Array[int] = []
 var dialogue: CallDialogue = null
 var progress_minutes: float = 0.0
+var intake_required := false
+var location_known := true
+var nature_known := true
+var caller_intro := ""
+var call_address := ""
 
 ## Tactical state: performed actions, cooldowns, scenario flags and fire water.
 var flags: Dictionary = {}
@@ -185,7 +190,7 @@ func _init(p_definition: IncidentDefinition = null, p_id: int = 0, p_severity: i
 
 ## Advances the incident. `units_on_scene` is the number of units currently at the site.
 ## Returns an event log such as ["unit_arrived", "smoke_reported", "scene_secured"].
-func tick(delta_minutes: float, units_on_scene: int) -> Array[String]:
+func tick(delta_minutes: float, units_on_scene: int, coverage: float = 1.0) -> Array[String]:
 	var events: Array[String] = []
 	if delta_minutes <= 0.0 or is_finished():
 		return events
@@ -203,8 +208,11 @@ func tick(delta_minutes: float, units_on_scene: int) -> Array[String]:
 	var deterioration := 1.0
 	if definition != null:
 		deterioration = definition.deterioration_rate
-	if units <= 0:
+	if units <= 0 or coverage <= 0.0:
 		danger += deterioration * severity_multiplier() * delta_minutes
+	elif coverage < 1.0:
+		danger += deterioration * severity_multiplier() * 0.20 * delta_minutes
+		progress_minutes = minf(progress_minutes + float(units) * coverage * delta_minutes * 0.45, required_progress() * 0.85)
 	else:
 		danger -= float(units) * (1.5 + 0.5 * float(severity)) * delta_minutes
 		progress_minutes += float(units) * delta_minutes
@@ -226,7 +234,7 @@ func tick(delta_minutes: float, units_on_scene: int) -> Array[String]:
 		stage = STAGE_FAILED
 		casualties = maxi(casualties, severity + 1)
 		events.append("incident_failed")
-	elif danger <= 0.0 or progress_ratio() >= 1.0:
+	elif units > 0 and coverage >= 1.0 and (danger <= 0.0 or progress_ratio() >= 1.0):
 		stage = STAGE_RESOLVED
 		events.append("scene_secured")
 	return events
@@ -346,7 +354,7 @@ func available_actions(services_on_scene: Dictionary) -> Array[Dictionary]:
 
 ## Executes one tactical action. The caller checks availability through available_actions().
 ## Returns {ok, message, events, transport}; transport means a casualty should be moved to hospital.
-func perform_action(action_id: String, services_on_scene: Dictionary, skill_factor: float = 1.0) -> Dictionary:
+func perform_action(action_id: String, services_on_scene: Dictionary, skill_factor: float = 1.0, complete_coverage: bool = true) -> Dictionary:
 	if is_finished():
 		return {"ok": false, "message": "Incident is already closed", "events": [], "transport": false}
 	if not TACTICAL_ACTIONS.has(action_id):
@@ -381,7 +389,7 @@ func perform_action(action_id: String, services_on_scene: Dictionary, skill_fact
 	tactical_log.append(action_id)
 	events.append("action:%s" % action_id)
 
-	if danger <= 0.0 or progress_ratio() >= 1.0:
+	if complete_coverage and (danger <= 0.0 or progress_ratio() >= 1.0):
 		stage = STAGE_RESOLVED
 		events.append("scene_secured")
 	return {
@@ -500,6 +508,11 @@ func to_dict() -> Dictionary:
 		"emitted_milestones": _emitted_milestones.duplicate(true),
 		"applied_call_flags": _applied_call_flags.duplicate(true),
 		"dialogue": dialogue.state_dict() if dialogue != null else {},
+		"intake_required": intake_required,
+		"location_known": location_known,
+		"nature_known": nature_known,
+		"caller_intro": caller_intro,
+		"call_address": call_address,
 	}
 
 
@@ -507,6 +520,11 @@ func to_dict() -> Dictionary:
 ## entry matching the saved definition id (null keeps a placeholder title).
 static func from_dict(data: Dictionary, p_definition: IncidentDefinition) -> Incident:
 	var incident := Incident.new(p_definition, int(data.get("id", 0)), int(data.get("severity", 1)))
+	incident.intake_required = bool(data.get("intake_required", false))
+	incident.location_known = bool(data.get("location_known", true))
+	incident.nature_known = bool(data.get("nature_known", true))
+	incident.caller_intro = str(data.get("caller_intro", ""))
+	incident.call_address = str(data.get("call_address", ""))
 	var position_raw: Variant = data.get("position", [0.0, 0.0])
 	if position_raw is Array and position_raw.size() >= 2:
 		incident.position = Vector2(float(position_raw[0]), float(position_raw[1]))
@@ -544,3 +562,24 @@ static func _dict_copy(raw: Variant) -> Dictionary:
 	if raw is Dictionary:
 		return (raw as Dictionary).duplicate(true)
 	return {}
+
+func public_title() -> String:
+	return definition.title if nature_known else "Unclassified emergency call"
+
+func intake_choices() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if not location_known:
+		result.append({"text": "Where exactly are you?", "intake": "location"})
+	if not nature_known:
+		result.append({"text": "Tell me what's happened.", "intake": "nature"})
+	if nature_known and dialogue != null:
+		for choice in dialogue.choices():
+			result.append(choice)
+	if not location_known and not nature_known:
+		result.append({"text": "Stay on the line. Take a moment.", "intake": "delay"})
+	return result
+
+func caller_text() -> String:
+	if not nature_known:
+		return caller_intro
+	return dialogue.current_text() if dialogue != null else ""

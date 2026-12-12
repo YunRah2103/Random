@@ -18,6 +18,12 @@ signal view_changed
 signal tapped(world_position: Vector2)
 ## Emitted when a finger presses and holds without moving, in world metres.
 signal long_pressed(world_position: Vector2)
+signal unit_dropped(unit_id: int, world_position: Vector2)
+var unit_at: Callable
+var _drag_unit := -1
+var _drag_world := Vector2.ZERO
+var _drag_start_world := Vector2.ZERO
+var _drag_preview: Line2D
 
 const MIN_ZOOM := 0.02
 const MAX_ZOOM := 8.0
@@ -40,6 +46,8 @@ var viewport_size: Vector2 = Vector2(1280.0, 720.0)
 var _zoom := 0.5
 var _auto_fit := true
 var _mouse_dragging := false
+var _mouse_start := Vector2.ZERO
+var _mouse_moved := false
 var _touches: Dictionary = {}
 var _touch_start: Dictionary = {}
 var _touch_moved: Dictionary = {}
@@ -174,7 +182,15 @@ func handle_input(event: InputEvent) -> bool:
 		handled = _handle_mouse_button(event as InputEventMouseButton)
 	elif event is InputEventMouseMotion:
 		if _mouse_dragging:
-			pan((event as InputEventMouseMotion).relative)
+			var motion := event as InputEventMouseMotion
+			if motion.position.distance_to(_mouse_start) > TAP_SLOP:
+				_mouse_moved = true
+			if _mouse_moved:
+				if _drag_unit >= 0:
+					_drag_world = screen_to_world(motion.position)
+					_update_drag_preview()
+				else:
+					pan(motion.relative)
 			handled = true
 	elif event is InputEventScreenTouch:
 		handled = _handle_screen_touch(event as InputEventScreenTouch)
@@ -204,7 +220,15 @@ static func classify_touch(start: Vector2, current: Vector2, duration: float) ->
 func _handle_mouse_button(button: InputEventMouseButton) -> bool:
 	if not button.pressed:
 		if button.button_index == DRAG_BUTTON or button.button_index == MOUSE_BUTTON_MIDDLE:
+			var was_dragging := _mouse_dragging
 			_mouse_dragging = false
+			if was_dragging and _mouse_moved and _drag_unit >= 0:
+				unit_dropped.emit(_drag_unit, screen_to_world(button.position))
+			_drag_unit = -1
+			_update_drag_preview()
+			if was_dragging and not _mouse_moved and button.button_index == MOUSE_BUTTON_LEFT:
+				tapped.emit(screen_to_world(button.position))
+			return was_dragging
 		return false
 	match button.button_index:
 		MOUSE_BUTTON_WHEEL_UP:
@@ -215,6 +239,11 @@ func _handle_mouse_button(button: InputEventMouseButton) -> bool:
 			return true
 		DRAG_BUTTON, MOUSE_BUTTON_MIDDLE:
 			_mouse_dragging = true
+			_mouse_start = button.position
+			_mouse_moved = false
+			_drag_start_world = screen_to_world(button.position)
+			_drag_world = _drag_start_world
+			_drag_unit = int(unit_at.call(_drag_start_world)) if unit_at.is_valid() and button.button_index == MOUSE_BUTTON_LEFT else -1
 			return true
 	return false
 
@@ -225,12 +254,26 @@ func _handle_screen_touch(touch: InputEventScreenTouch) -> bool:
 		_touches[touch.index] = touch.position
 		_touch_start[touch.index] = {"position": touch.position, "time": Time.get_ticks_msec()}
 		_touch_moved[touch.index] = false
+		if _touches.size() == 1:
+			_drag_start_world = screen_to_world(touch.position)
+			_drag_world = _drag_start_world
+			_drag_unit = int(unit_at.call(_drag_start_world)) if unit_at.is_valid() else -1
+		else:
+			_drag_unit = -1
+			for index in _touches:
+				_touch_moved[index] = true
+			_update_drag_preview()
 	else:
 		var start: Dictionary = _touch_start.get(touch.index, {})
 		var moved: bool = _touch_moved.get(touch.index, true)
 		_touches.erase(touch.index)
 		_touch_start.erase(touch.index)
 		_touch_moved.erase(touch.index)
+		if _touches.is_empty():
+			if moved and _drag_unit >= 0:
+				unit_dropped.emit(_drag_unit, screen_to_world(touch.position))
+			_drag_unit = -1
+			_update_drag_preview()
 		if not start.is_empty() and not moved and _touches.is_empty():
 			var duration := float(Time.get_ticks_msec() - int(start["time"])) / 1000.0
 			var start_pos: Vector2 = start["position"]
@@ -241,7 +284,7 @@ func _handle_screen_touch(touch: InputEventScreenTouch) -> bool:
 					long_pressed.emit(screen_to_world(touch.position))
 	_pinch_distance = 0.0
 	_pinch_center = Vector2.ZERO
-	return _touches.size() > 0
+	return true
 
 
 func _handle_screen_drag(drag: InputEventScreenDrag) -> bool:
@@ -253,8 +296,14 @@ func _handle_screen_drag(drag: InputEventScreenDrag) -> bool:
 		_touch_moved[drag.index] = true
 	var indices := _touches.keys()
 	if indices.size() < 2:
-		pan(drag.relative)
+		if _drag_unit >= 0:
+			_drag_world = screen_to_world(drag.position)
+			_update_drag_preview()
+		elif bool(_touch_moved.get(drag.index, false)):
+			pan(drag.relative)
 		return true
+	for index in indices:
+		_touch_moved[index] = true
 	var first: Vector2 = _touches[indices[0]]
 	var second: Vector2 = _touches[indices[1]]
 	var center := (first + second) * 0.5
@@ -290,3 +339,17 @@ func _clamp_axis(offset: float, start: float, length: float, viewport: float) ->
 	if scaled_length <= viewport:
 		return (viewport - scaled_length) * 0.5 - start * _zoom
 	return clampf(offset, viewport - (start + length) * _zoom, -start * _zoom)
+
+func _ready() -> void:
+	_drag_preview = Line2D.new()
+	_drag_preview.z_index = 100
+	_drag_preview.default_color = Color(0.65, 0.93, 1.0, 0.95)
+	_drag_preview.antialiased = true
+	add_child(_drag_preview)
+
+func _update_drag_preview() -> void:
+	if _drag_preview == null:
+		return
+	_drag_preview.visible = _drag_unit >= 0 and not _drag_start_world.is_equal_approx(_drag_world)
+	_drag_preview.width = 2.0 / maxf(_zoom, 0.001)
+	_drag_preview.points = PackedVector2Array([_drag_start_world, _drag_world])

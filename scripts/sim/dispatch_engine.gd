@@ -49,11 +49,24 @@ func suggest_for_incident(incident) -> Array[int]:
 			var service := str(raw_service)
 			if not services.has(service):
 				services.append(service)
+	var already: Array[int] = []
+	var raw_assigned: Variant = incident.get("assigned_units")
+	if raw_assigned is Array:
+		for unit_id in raw_assigned:
+			if units.has(unit_id) and units[unit_id].target_incident_id == _incident_id(incident):
+				already.append(int(unit_id))
 	for service in services:
+		var covered := false
+		for unit_id in already:
+			if units[unit_id].service == service:
+				covered = true
+				break
+		if covered:
+			continue
 		var first_id := nearest_available(service, incident_position, suggested)
 		if first_id >= 0:
 			suggested.append(first_id)
-	while suggested.size() < required and not services.is_empty():
+	while suggested.size() + already.size() < required and not services.is_empty():
 		var added := false
 		for extra_service in services:
 			var extra_id := nearest_available(extra_service, incident_position, suggested)
@@ -61,7 +74,7 @@ func suggest_for_incident(incident) -> Array[int]:
 				continue
 			suggested.append(extra_id)
 			added = true
-			if suggested.size() >= required:
+			if suggested.size() + already.size() >= required:
 				break
 		if not added:
 			break
@@ -114,7 +127,7 @@ func _travel_score(from: Vector2, to: Vector2) -> float:
 		return from.distance_to(to)
 	var path := network.shortest_path(from_node, to_node)
 	if path.is_empty():
-		return from.distance_to(to)
+		return INF
 	return network.path_length(path)
 
 

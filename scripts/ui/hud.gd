@@ -7,7 +7,7 @@ signal pause_toggled()
 
 const SPEEDS: Array[float] = [1.0, 2.0, 4.0, 8.0]
 const BAR_HEIGHT := 60.0
-const BAR_HEIGHT_STACKED := 108.0
+const BAR_HEIGHT_STACKED := 88.0
 
 var _bar: PanelContainer
 var _content: VBoxContainer
@@ -152,7 +152,7 @@ func _add_separator() -> void:
 
 func _on_layout_mode_changed(mode: String) -> void:
 	_reputation_block.visible = mode == "wide"
-	_goal_block.visible = true
+	_goal_block.visible = mode == "wide"
 
 	for index in _separators.size():
 		var show_line := index == 0
@@ -192,6 +192,7 @@ func _on_layout_mode_changed(mode: String) -> void:
 			_hint_label.reparent(_speed_row, false)
 		_speed_row.move_child(_hint_label, 0)
 		_hint_label.add_theme_font_size_override("font_size", 14)
+		_hint_label.hide()
 		_speed_row.visible = true
 		_set_bar_height(BAR_HEIGHT_STACKED)
 	else:
@@ -201,6 +202,7 @@ func _on_layout_mode_changed(mode: String) -> void:
 			_hint_label.reparent(_status_row, false)
 		_status_row.move_child(_hint_label, _goal_block.get_index() + 1)
 		_hint_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SM)
+		_hint_label.visible = mode == "wide"
 		_speed_row.visible = false
 		_set_bar_height(BAR_HEIGHT)
 

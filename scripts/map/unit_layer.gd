@@ -23,9 +23,9 @@ const STATE_EN_ROUTE := "en_route"
 const STATE_ON_SCENE := "on_scene"
 
 ## Target marker radius on screen (pixels), converted to world units per zoom.
-const MARKER_SCREEN_RADIUS := 10.0
+const MARKER_SCREEN_RADIUS := 8.0
 const MIN_MARKER_RADIUS := 2.0
-const MAX_MARKER_RADIUS := 64.0
+const MAX_MARKER_RADIUS := 128.0
 ## Labels only appear once the map is zoomed in enough to keep them legible.
 const LABEL_MIN_ZOOM := 0.25
 const LABEL_SCREEN_FONT_SIZE := 12.0
@@ -232,91 +232,40 @@ func _draw() -> void:
 	var radius := marker_radius(_zoom)
 	var tick := heading_tick(radius)
 	var font := ThemeDB.fallback_font
-	var show_labels := _zoom >= LABEL_MIN_ZOOM and font != null
+	var show_labels := font != null
 	var font_size := clampf(LABEL_SCREEN_FONT_SIZE / _zoom, MIN_LABEL_FONT_SIZE, MAX_LABEL_FONT_SIZE)
 	for row in visible_rows(_view_rect):
 		_draw_unit(row, radius, tick, font, show_labels, font_size)
 
 
-func _draw_unit(
-	row: Dictionary,
-	radius: float,
-	_tick: PackedVector2Array,
-	font: Font,
-	show_label: bool,
-	font_size: float
-) -> void:
+func _draw_unit(row: Dictionary, radius: float, _tick: PackedVector2Array, font: Font, _show_label: bool, font_size: float) -> void:
 	var center := _row_position(row)
-	var service := str(row.get("service", "")).strip_edges().to_lower()
+	var service := str(row.get("service", "police"))
 	var color := service_color(service)
 	var state := str(row.get("state", ""))
 	var selected := int(row.get("id", -1)) == _selected_id
-	var heading := _row_heading(row)
-	if is_nan(heading):
-		# No path direction yet: park the vehicle pointing north (map up).
-		heading = -PI * 0.5
-
-	if state == STATE_EN_ROUTE or state == STATE_ON_SCENE:
-		var bright := siren_alpha(_siren_phase)
-		var dim := siren_alpha(_siren_phase + PI)
-		draw_circle(
-			center,
-			radius * (1.75 + 0.35 * bright),
-			_alpha_color(color, 0.10 + 0.20 * bright)
-		)
-		draw_circle(
-			center,
-			radius * (1.25 + 0.20 * dim),
-			_alpha_color(color, 0.08 + 0.16 * dim)
-		)
-
-	# Ground shadow keeps the vehicle readable on light and dark map patches.
-	draw_circle(center + Vector2(radius * 0.20, radius * 0.24), radius * 0.98, SHADOW_COLOR)
-
+	var plate := Rect2(center - Vector2(radius * 1.55, radius), Vector2(radius * 3.1, radius * 2.0))
+	var stroke := maxf(1.0 / _zoom, 0.2)
+	draw_rect(Rect2(plate.position + Vector2(0, stroke * 2), plate.size), Color(0, 0, 0, 0.45))
+	draw_rect(plate, color.darkened(0.68))
+	draw_rect(plate, color.lightened(0.18), false, stroke)
 	match service:
 		"fire":
-			_draw_fire_vehicle(center, heading, radius)
+			_draw_fire_vehicle(center, 0.0, radius * 0.82)
 		"ambulance":
-			_draw_ambulance_vehicle(center, heading, radius)
+			_draw_ambulance_vehicle(center, 0.0, radius * 0.82)
 		_:
-			_draw_police_vehicle(center, heading, radius)
-
+			_draw_police_vehicle(center, 0.0, radius * 0.82)
 	if selected:
-		draw_arc(
-			center,
-			radius * 1.85,
-			0.0,
-			TAU,
-			HALO_SEGMENTS,
-			SELECTED_COLOR,
-			maxf(radius * 0.12, 1.0),
-			true
-		)
-
-	if show_label and font != null:
-		var label := str(row.get("name", row.get("unit_name", "")))
-		if not label.is_empty():
-			var text_size := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size)
-			var origin := center + Vector2(-text_size.x * 0.5, -radius * 1.8 - font_size * 0.3)
-			var shadow_offset := Vector2(font_size, font_size) * 0.08
-			draw_string(
-				font,
-				origin + shadow_offset,
-				label,
-				HORIZONTAL_ALIGNMENT_LEFT,
-				-1.0,
-				font_size,
-				LABEL_SHADOW_COLOR
-			)
-			draw_string(
-				font,
-				origin,
-				label,
-				HORIZONTAL_ALIGNMENT_LEFT,
-				-1.0,
-				font_size,
-				SELECTED_COLOR if selected else LABEL_COLOR
-			)
+		draw_rect(plate.grow(2.0 / _zoom), SELECTED_COLOR, false, 2.0 / _zoom)
+	if state == STATE_EN_ROUTE or state == STATE_ON_SCENE:
+		draw_circle(center + Vector2(0, radius * 1.35), 2.0 / _zoom, Color(color, 0.5 + siren_alpha(_siren_phase) * 0.5))
+	if selected and font != null:
+		var label := str(row.get("name", "Unit"))
+		var fs := int(maxf(8.0, font_size))
+		var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs).x
+		var origin := center + Vector2(-width * 0.5, -radius - 5.0 / _zoom)
+		draw_string(font, origin, label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs, SELECTED_COLOR)
 
 
 func _draw_police_vehicle(center: Vector2, heading: float, radius: float) -> void:

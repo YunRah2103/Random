@@ -33,7 +33,7 @@ const GLYPH_COLOR := Color(1.0, 1.0, 1.0, 0.94)
 const KIND_GLYPHS: Array[String] = ["crime", "medical", "collision", "fire", "disaster", "protest", "major"]
 
 ## Target marker radius on screen (pixels), converted to world units per zoom.
-const MARKER_SCREEN_RADIUS := 15.0
+const MARKER_SCREEN_RADIUS := 10.0
 const MIN_MARKER_RADIUS := 3.0
 const MAX_MARKER_RADIUS := 90.0
 const LABEL_SCREEN_FONT_SIZE := 13.0
@@ -188,15 +188,15 @@ func _draw() -> void:
 		var alpha := pulse_alpha(phase)
 		# Expanding ping ring behind the marker.
 		var ping := fposmod(phase, TAU) / TAU
-		draw_arc(position, radius * (1.2 + ping * 1.3), 0.0, TAU, 28, Color(ring, (1.0 - ping) * 0.40), maxf(1.0, radius * 0.08), true)
-		draw_circle(position, radius * (1.5 + 0.35 * alpha), Color(ring, alpha * 0.30))
+		draw_arc(position, radius * (1.1 + ping * 0.55), 0.0, TAU, 28, Color(ring, (1.0 - ping) * 0.40), maxf(1.0, radius * 0.08), true)
+		draw_circle(position, radius * (1.1 + 0.12 * alpha), Color(ring, alpha * 0.30))
 		draw_circle(position, radius, fill.darkened(0.35))
 		draw_arc(position, radius, 0.0, TAU, 28, Color(ring, 0.95), maxf(1.0, radius * 0.12), true)
 		draw_circle(position, radius * 0.58, Color(ring, 0.95))
 		_draw_glyph(kind_glyph(str(row.get("kind", ""))), position, radius)
 		if int(row.get("id", -1)) == _selected_id:
-			draw_arc(position, radius * 2.0, 0.0, TAU, 36, SELECTED_COLOR, maxf(1.5, 2.2 / _zoom), true)
-			draw_arc(position, radius * 2.35, 0.0, TAU, 36, Color(SELECTED_COLOR, 0.35), maxf(1.0, 1.2 / _zoom), true)
+			draw_arc(position, radius * 1.32, 0.0, TAU, 36, SELECTED_COLOR, maxf(1.5, 2.2 / _zoom), true)
+			draw_arc(position, radius * 1.55, 0.0, TAU, 36, Color(SELECTED_COLOR, 0.35), maxf(1.0, 1.2 / _zoom), true)
 			var title := str(row.get("title", "")).strip_edges()
 			if not title.is_empty():
 				_draw_title_plate(position + Vector2(radius * 2.2, radius * 0.9), title, font, font_size)

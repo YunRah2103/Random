@@ -105,7 +105,7 @@ func effective_speed() -> float:
 
 
 func is_available() -> bool:
-	return state == STATE_IDLE and crew > 0
+	return (state == STATE_IDLE or state == STATE_RETURNING or state == STATE_PATROLLING) and crew > 0
 
 
 ## Average effective skill of the assigned crew (fatigue-adjusted). 60 when unstaffed.
