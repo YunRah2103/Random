@@ -306,6 +306,68 @@ func test_investigative_call_requires_location() -> String:
 	return ""
 
 
+func test_dispatch_list_does_not_encode_the_answer() -> String:
+	var sim := _make_sim(41)
+	sim._spawn_incident()
+	if sim.incidents.is_empty():
+		return "no incident spawned"
+	var incident: Incident = sim.incidents.values()[0]
+	incident.location_known = true
+	incident.nature_known = true
+	var ids: Array = sim.available_units_for(incident.id)
+	if ids.is_empty():
+		return "no units were offered"
+	if ids.size() > 6:
+		return "the dispatch list should stay a short, readable list, got %d" % ids.size()
+	var services := {}
+	for unit_id in ids:
+		if sim.units.has(unit_id):
+			services[sim.units[unit_id].service] = true
+	# Only four units exist per service, so a six-row list must span services
+	# unless it is still filtered by the hidden answer key.
+	if services.size() < 2:
+		return "dispatch list only offers %s - it still encodes the answer" % str(services.keys())
+	return ""
+
+
+func test_wrong_service_dispatch_consumes_a_unit() -> String:
+	var sim := _make_sim(43)
+	var definition := IncidentDefinition.from_dict("wrong_service", {
+		"title": "Medical call", "kind": "medical", "services": ["ambulance"], "required_units": 1,
+	})
+	var incident := Incident.new(definition, 999, 1)
+	incident.position = sim.stations[0].position
+	incident.location_known = true
+	incident.nature_known = true
+	sim.incidents[incident.id] = incident
+	var police_id := -1
+	for unit in sim.units.values():
+		if unit.service == "police":
+			police_id = unit.id
+			break
+	if police_id < 0:
+		return "no police unit to test with"
+	var warnings: Array[String] = []
+	sim.notification.connect(func(text: String, kind: String) -> void:
+		if kind == "warning":
+			warnings.append(text)
+	)
+	var ids: Array[int] = [police_id]
+	if not sim.dispatch_units(incident.id, ids):
+		return "dispatching a wrong-service unit should still be possible"
+	if not incident.assigned_units.has(police_id):
+		return "the wrong-service unit should be assigned, not silently dropped"
+	var warned := false
+	for text in warnings:
+		if text.contains("Wrong service"):
+			warned = true
+	if not warned:
+		return "the player should be warned that the service cannot work the call"
+	if sim.units[police_id].state != Unit.STATE_EN_ROUTE:
+		return "the wrong-service unit should still consume a real response"
+	return ""
+
+
 func _ambulance_on_scene(sim: Simulation, incident: Incident) -> Unit:
 	for unit in sim.units.values():
 		if unit.service == "ambulance":

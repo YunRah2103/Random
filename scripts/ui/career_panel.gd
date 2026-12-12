@@ -10,6 +10,9 @@ extends UiPanel
 
 signal purchase_requested(kind: String, id: String)
 signal close_requested
+## The fleet screen also owns the personnel side: it asks the shell to open
+## Headquarters instead of keeping a second top-level menu for it.
+signal personnel_requested
 
 const KIND_STATION := "station"
 const KIND_VEHICLE := "vehicle"
@@ -31,6 +34,7 @@ var _rank_label: Label
 var _xp_bar: ProgressBar
 var _xp_label: Label
 var _money_label: Label
+var _personnel_button: Button
 var _close_button: Button
 var _rank_rows_box: VBoxContainer
 var _rows_boxes: Dictionary = {}
@@ -104,7 +108,7 @@ func _build_header(parent: VBoxContainer) -> void:
 	top.add_theme_constant_override("separation", UiTheme.SPACE_MD)
 	header.add_child(top)
 
-	_title_label = _label("CAREER", UiTheme.FONT_SIZE_XL, UiTheme.TEXT)
+	_title_label = _label("FLEET", UiTheme.FONT_SIZE_XL, UiTheme.TEXT)
 	top.add_child(_title_label)
 	top.add_child(_spacer())
 
@@ -118,9 +122,19 @@ func _build_header(parent: VBoxContainer) -> void:
 	_money_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	money_block.add_child(_money_label)
 
+	_personnel_button = Button.new()
+	_personnel_button.text = "PERSONNEL"
+	_personnel_button.tooltip_text = "Recruit, equip and train staff at Headquarters"
+	_personnel_button.focus_mode = Control.FOCUS_ALL
+	_personnel_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_personnel_button.custom_minimum_size = Vector2(96.0, 32.0)
+	_personnel_button.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SM)
+	_personnel_button.pressed.connect(_on_personnel_pressed)
+	top.add_child(_personnel_button)
+
 	_close_button = Button.new()
 	_close_button.text = "CLOSE"
-	_close_button.tooltip_text = "Close the career screen"
+	_close_button.tooltip_text = "Close the fleet screen"
 	_close_button.focus_mode = Control.FOCUS_ALL
 	_close_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_close_button.custom_minimum_size = Vector2(72.0, 32.0)
@@ -533,6 +547,10 @@ func _on_purchase_pressed(kind: String, id: String) -> void:
 		if bool(row_data.get("enabled", true)):
 			purchase_requested.emit(kind, id)
 		return
+
+
+func _on_personnel_pressed() -> void:
+	personnel_requested.emit()
 
 
 func _on_close_pressed() -> void:

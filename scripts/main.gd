@@ -21,11 +21,13 @@ var _hq_button: Button
 var _management_service := "police"
 var _management_unit_id := -1
 var _management_station_id := -1
+## True while Headquarters was opened from the fleet screen, so closing it
+## returns the player to the fleet instead of dropping them on the map.
+var _management_return_to_fleet := false
 var _save_menu: SaveMenu
 var _save_button: Button
 var _save_service := SaveService.new()
 var _career_panel: CareerPanel
-var _career_button: Button
 var _tutorial: TutorialPanel
 var _touch_controls: TouchControls
 var _more_tab: VBoxContainer
@@ -69,7 +71,6 @@ var _save_menu_pause_before := false
 var _command_bar: PanelContainer
 var _command_label: Label
 var _answer_button: Button
-var _team_button: Button
 var _clear_button: Button
 var _unit_display_positions: Dictionary = {}
 var _unit_refresh_pending := false
@@ -262,8 +263,10 @@ func _build_ui() -> void:
 	_management_panel.close_requested.connect(_close_management)
 	add_child(_management_panel)
 
-	_hq_button = _hud.add_action_button("HQ", "Headquarters: recruitment, equipment, training and specialists")
-	_hq_button.pressed.connect(_toggle_management)
+	# One fleet entry for vehicles, stations, rank and personnel. Personnel
+	# opens Headquarters from inside it instead of a second top-level menu.
+	_hq_button = _hud.add_action_button("FLEET", "Fleet: rank, stations, vehicles and personnel")
+	_hq_button.pressed.connect(_toggle_career)
 
 	_save_menu = SaveMenu.new()
 	_save_menu.visible = false
@@ -280,10 +283,8 @@ func _build_ui() -> void:
 	_career_panel.visible = false
 	_career_panel.purchase_requested.connect(_on_career_purchase)
 	_career_panel.close_requested.connect(_close_career)
+	_career_panel.personnel_requested.connect(_open_personnel_from_fleet)
 	add_child(_career_panel)
-
-	_career_button = _hud.add_action_button("CAREER", "Career progression, station expansion and vehicle purchases")
-	_career_button.pressed.connect(_toggle_career)
 
 	_hud_guide_button = _hud.add_action_button("GUIDE", "Replay the interactive tutorial")
 	_hud_guide_button.pressed.connect(_on_guide_pressed)
@@ -688,12 +689,13 @@ func _show_incident(incident: Incident) -> void:
 		_tactical_panel.set_actions([])
 		_refresh_command_bar()
 		return
+	# The dispatch card deliberately omits the required services and unit count:
+	# the player has to judge the response from the call itself instead of
+	# reading an answer key off the screen.
 	_dispatch_panel.set_incident({
 		"id": incident.id,
 		"title": incident.definition.title,
 		"severity": incident.severity,
-		"services": incident.definition.services,
-		"required": incident.definition.required_units,
 		"stage": incident.stage,
 		"meta": caller_meta,
 	})
@@ -851,6 +853,19 @@ func _open_management() -> void:
 
 func _close_management() -> void:
 	_management_panel.visible = false
+	if _management_return_to_fleet:
+		_management_return_to_fleet = false
+		if _career_panel != null and not _career_panel.visible:
+			_populate_career_panel()
+			_career_panel.visible = true
+
+
+## Headquarters is a sub-screen of the fleet menu now: one entry in the HUD,
+## one entry in the phone More tab, no duplicate CAREER/HQ buttons.
+func _open_personnel_from_fleet() -> void:
+	_close_career()
+	_management_return_to_fleet = true
+	_open_management()
 
 
 func _populate_management() -> void:
@@ -1473,7 +1488,6 @@ func _apply_layout() -> void:
 		_stacked = stacked
 		_hq_button.visible = not stacked
 		_save_button.visible = not stacked
-		_career_button.visible = not stacked
 		if _hud_guide_button != null:
 			_hud_guide_button.visible = not stacked
 		if _hud_audio_button != null:
@@ -1792,9 +1806,8 @@ func _more_panel() -> Control:
 	_more_tab.add_child(_audio_button)
 	var entries := [
 		["TUTORIAL", "Replay the guided call, dispatch and tactics tour", _on_guide_pressed],
-		["HEADQUARTERS", "Recruit, equip and train staff", _toggle_management],
+		["FLEET", "Rank, stations, vehicles and personnel", _toggle_career],
 		["SAVES", "Save or load a campaign", _toggle_save_menu],
-		["CAREER", "Rank, stations and new vehicles", _toggle_career],
 	]
 	for entry in entries:
 		var button := Button.new()
@@ -1856,7 +1869,6 @@ func _build_command_bar() -> void:
 	buttons.add_theme_constant_override("separation", 4)
 	content.add_child(buttons)
 	_answer_button = _command_button(buttons, "ANSWER", _answer_selected_call)
-	_team_button = _command_button(buttons, "SEND TEAM", _dispatch_recommended_team)
 	_clear_button = _command_button(buttons, "CLEAR", _clear_command_unit)
 	_clear_button.hide()
 	_drawer_button = _command_button(buttons, "PANEL", _toggle_drawer)
@@ -1903,6 +1915,8 @@ func _layout_command_bar(mode: String, dock: Dictionary) -> void:
 	_command_bar.size = Vector2(width, COMMAND_BAR_HEIGHT - 2.0)
 	_drawer_button.visible = mode != "desktop"
 	_drawer_button.text = "HIDE" if _drawer_open else "QUEUE %d" % _simulation.incidents.size()
+	# Phones already have the floating centre button; MAP would be a duplicate.
+	_locate_button.visible = mode == "desktop"
 	_place_dialogue(mode, dock)
 
 
@@ -1941,9 +1955,6 @@ func _refresh_command_bar() -> void:
 	var finished := call == null or _is_dialogue_finished(call.id)
 	_answer_button.disabled = finished
 	_answer_button.text = "RESUME" if call != null and not finished and _dialogue_incident_id == call.id else "ANSWER"
-	# Sending units never requires knowing the nature: location is enough.
-	_team_button.disabled = call == null or not call.location_known
-	_team_button.visible = call != null and call.location_known
 	_answer_button.visible = call != null
 	_clear_button.visible = unit != null
 	_clear_button.disabled = unit == null
@@ -1972,16 +1983,6 @@ func _answer_selected_call() -> void:
 	if _tutorial != null:
 		_tutorial.set_suspended(true)
 	_refresh_command_bar()
-
-func _dispatch_recommended_team() -> void:
-	if not _simulation.incidents.has(_selected_incident_id):
-		return
-	var ids: Array[int] = []
-	ids.assign(_simulation.available_units_for(_selected_incident_id))
-	if not ids.is_empty():
-		_on_dispatch_requested(ids)
-	elif _toasts != null:
-		_toasts.push("No matching units free", "warning", 3.0)
 
 func _toggle_drawer() -> void:
 	_drawer_open = not _drawer_open

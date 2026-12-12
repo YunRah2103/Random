@@ -17,7 +17,6 @@ var _stripe: ColorRect
 var _units_box: VBoxContainer
 var _selection_label: Label
 var _dispatch_button: Button
-var _select_all_button: Button
 var _count_label: Label
 
 
@@ -73,15 +72,6 @@ func _build_ui() -> void:
 	units_header.add_child(_spacer())
 	_count_label = _label("0", UiTheme.FONT_SIZE_XS, UiTheme.MUTED)
 	units_header.add_child(_count_label)
-	_select_all_button = Button.new()
-	_select_all_button.text = "ALL"
-	_select_all_button.tooltip_text = "Tick every suggested unit"
-	_select_all_button.focus_mode = Control.FOCUS_ALL
-	_select_all_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_select_all_button.custom_minimum_size = Vector2(56.0, _touch_height(44.0))
-	_select_all_button.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_XS)
-	_select_all_button.pressed.connect(_on_select_all_pressed)
-	units_header.add_child(_select_all_button)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -222,8 +212,6 @@ func _rebuild_units() -> void:
 		empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_units_box.add_child(empty)
 	_count_label.text = "%d" % _available.size()
-	if _select_all_button != null:
-		_select_all_button.disabled = _available.is_empty()
 	_update_selection()
 
 
@@ -304,19 +292,6 @@ func _on_unit_toggled(pressed: bool, id: int) -> void:
 	_emit_selection()
 
 
-## One-tap dispatch for touch: tick every suggested unit at once.
-func _on_select_all_pressed() -> void:
-	for row in _available:
-		var id := int(row.get("id", 0))
-		var checkbox: CheckBox = _checkboxes.get(id)
-		if checkbox == null:
-			continue
-		checkbox.set_pressed_no_signal(true)
-		_checked[id] = true
-	_update_selection()
-	_emit_selection()
-
-
 func _emit_selection() -> void:
 	selection_changed.emit(_selected_ids())
 
@@ -336,8 +311,6 @@ func _on_layout_mode_changed(mode: String) -> void:
 		checkbox.add_theme_font_size_override("font_size", _checkbox_font_size())
 	if _dispatch_button != null:
 		_dispatch_button.custom_minimum_size.x = 96.0 if mode == "narrow" else 120.0
-	if _select_all_button != null:
-		_select_all_button.custom_minimum_size.y = _touch_height(44.0)
 
 
 func _checkbox_font_size() -> int:

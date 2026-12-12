@@ -247,6 +247,21 @@ func test_layout_modes() -> String:
 	return result
 
 
+func test_personnel_button_opens_headquarters() -> String:
+	var panel := _spawn()
+	var result := ""
+	if _find_button(panel, "PERSONNEL") == null:
+		result = "the fleet screen should offer a PERSONNEL action"
+	else:
+		var fired := [false]
+		panel.personnel_requested.connect(func() -> void: fired[0] = true)
+		panel._on_personnel_pressed()
+		if not fired[0]:
+			result = "PERSONNEL should emit personnel_requested"
+	_despawn(panel)
+	return result
+
+
 # --- Helpers ----------------------------------------------------------------
 
 

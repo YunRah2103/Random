@@ -350,11 +350,10 @@ func available_units_for(incident_id: int) -> Array:
 	var incident: Incident = incidents[incident_id]
 	if not incident.location_known:
 		return []
-	# Before the nature is known the player may still send units to investigate.
-	# List every nearby service instead of leaking the hidden answer key.
-	if not incident.nature_known:
-		return dispatch.nearest_units(incident.position, 4)
-	return dispatch.suggest_for_incident(incident)
+	# The list never encodes the answer key: every nearby available unit is
+	# offered, whatever its service. The player judges from the call what to
+	# send, and a wrong service really costs shift time (see dispatch_units).
+	return dispatch.nearest_units(incident.position, 6)
 
 
 ## Counts units of each service that are actually on scene for this incident.

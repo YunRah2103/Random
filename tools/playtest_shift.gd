@@ -253,15 +253,13 @@ func _work_call(shell: Control, incident: Incident, label: String, shot_dispatch
 	if available <= 0:
 		print("  no unit available for call %d; skipping" % incident_id)
 		return outcome
-	var select_all_ok := false
-	for attempt in 3:
-		await _click(shell._dispatch_panel._select_all_button)
-		var selected_now: Array = shell._dispatch_panel.selected_unit_ids()
-		if selected_now.size() > 0 and selected_now.size() == shell._dispatch_panel._available.size():
-			select_all_ok = true
-			break
-		await _frames(2)
-	_check(select_all_ok, "%s SELECT ALL ticks the suggested units" % label)
+	# The player ticks units one by one; there is no auto-team button.
+	var covered := {}
+	for unit_id in incident.assigned_units:
+		if sim.units.has(unit_id):
+			covered[sim.units[unit_id].service] = true
+	var ticked_ids := await _tick_team(shell, incident, covered)
+	_check(not ticked_ids.is_empty(), "%s units are ticked individually" % label)
 	var dispatch_button: Button = shell._dispatch_panel._dispatch_button
 	if dispatch_button == null or dispatch_button.disabled or not dispatch_button.is_visible_in_tree():
 		print("  dispatch blocked: button=%s disabled=%s visible=%s selected=%s available=%d" % [
@@ -281,7 +279,7 @@ func _work_call(shell: Control, incident: Incident, label: String, shot_dispatch
 			_sample_stats(sim, stats)
 			sim.tick(1.0)
 		await _frames(2)
-		await _click(shell._dispatch_panel._select_all_button)
+		await _tick_team(shell, incident, covered)
 		await _click(shell._dispatch_panel._dispatch_button)
 	_check(not incident.assigned_units.is_empty(), "%s DISPATCH assigns units" % label)
 	outcome["saw_dispatch"] = true
@@ -367,6 +365,33 @@ func _boot(size: Vector2i) -> Control:
 		shell._tutorial.skip()
 		await _frames(4)
 	return shell
+
+
+## Ticks one available unit per service the call still needs, exactly like a
+## player reading the call. Falls back to the nearest unit when nothing matches.
+## Returns the ids that were ticked.
+func _tick_team(shell: Control, incident: Incident, covered: Dictionary) -> Array[int]:
+	var ids: Array[int] = []
+	for row in shell._dispatch_panel._available:
+		var service := str(row.get("service", ""))
+		if covered.has(service) or not incident.definition.services.has(service):
+			continue
+		var id := int(row.get("id", 0))
+		var box: CheckBox = shell._dispatch_panel._checkboxes.get(id)
+		if box != null:
+			await _click(box)
+			ids.append(id)
+			covered[service] = true
+	if ids.is_empty():
+		for row in shell._dispatch_panel._available:
+			var id := int(row.get("id", 0))
+			var box: CheckBox = shell._dispatch_panel._checkboxes.get(id)
+			if box != null:
+				await _click(box)
+				ids.append(id)
+				covered[str(row.get("service", ""))] = true
+				break
+	return ids
 
 
 func _focus_tab(shell: Control, panel: Control) -> void:
