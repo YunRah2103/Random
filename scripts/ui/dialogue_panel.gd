@@ -167,6 +167,12 @@ func _on_layout_mode_changed(mode: String) -> void:
 			(child as Button).add_theme_font_size_override("font_size", font_size)
 
 
+func reset_call_history() -> void:
+	_call_history.clear()
+	_current_call = ""
+	_transcript = ""
+	_last_line = ""
+
 func begin_call(title: String) -> void:
 	if not _current_call.is_empty():
 		_call_history[_current_call] = {"transcript": _transcript, "last_line": _last_line}

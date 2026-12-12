@@ -1215,12 +1215,21 @@ func _dispatch_from_dialogue(incident: Incident, response: String) -> String:
 		requested.append("ambulance")
 	if not incident.location_known:
 		return "DISPATCH: Need the caller location before sending vehicles."
-	var candidates := available_units_for(incident.id)
 	var selected: Array[int] = []
-	for unit_id in candidates:
-		var unit: Unit = units.get(unit_id)
-		if unit != null and (requested.is_empty() or requested.has(unit.service)):
-			selected.append(unit_id)
+	if requested.is_empty():
+		selected.assign(available_units_for(incident.id))
+	else:
+		# Explicit service orders are player decisions, not filtered by the hidden answer key.
+		for service in requested:
+			var covered := false
+			for assigned_id in incident.assigned_units:
+				var assigned_unit: Unit = units.get(assigned_id)
+				if assigned_unit != null and assigned_unit.service == service:
+					covered = true
+			if not covered:
+				var nearest := dispatch.nearest_available(service, incident.position, selected)
+				if nearest >= 0:
+					selected.append(nearest)
 	if selected.is_empty():
 		if not incident.assigned_units.is_empty():
 			return "DISPATCH: Response already assigned; check the map for status."

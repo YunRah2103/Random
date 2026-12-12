@@ -373,6 +373,7 @@ func _start_shift(mode: String, difficulty: String) -> void:
 	_selected_incident_id = -1
 	_selected_unit_id = -1
 	_dialogue_incident_id = -1
+	_dialogue_panel.reset_call_history()
 	_incident_rows.clear()
 	_scene_counts.clear()
 	_alarmed.clear()
