@@ -208,6 +208,25 @@ def synth_call_failed() -> list[float]:
     return _normalize(_tone_sequence(0.9, notes, 0.3), 0.45)
 
 
+def synth_hospital_arrival() -> list[float]:
+    """Warm two-note bell when a casualty reaches hospital (~0.75 s)."""
+    total = _count(0.75)
+    out = [0.0] * total
+    notes = ((0.0, 880.0), (0.22, 1318.51))
+    partials = ((1.0, 1.0), (2.0, 0.25), (3.01, 0.08))
+    for start, frequency in notes:
+        first = _count(start)
+        for i in range(total - first):
+            t = i / SAMPLE_RATE
+            envelope = min(1.0, t / 0.008) * math.exp(-t * 4.2)
+            value = 0.0
+            for ratio, amplitude in partials:
+                value += amplitude * math.sin(2 * math.pi * frequency * ratio * t)
+            out[first + i] += value * envelope
+    _fade(out, 0.002, 0.06)
+    return _normalize(out, 0.5)
+
+
 def synth_city_ambience(rng: random.Random) -> list[float]:
     """Soft city bed: filtered brown noise plus a faint low hum (~4 s, seamless).
 
@@ -264,6 +283,7 @@ def main() -> int:
         ("sfx/action_fail.wav", synth_action_fail()),
         ("sfx/call_resolved.wav", synth_call_resolved()),
         ("sfx/call_failed.wav", synth_call_failed()),
+        ("sfx/hospital_arrival.wav", synth_hospital_arrival()),
     ]
     for relative, samples in sounds:
         path = args.out / relative

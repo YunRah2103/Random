@@ -124,3 +124,40 @@ func test_state_setters_and_animation() -> String:
 	root.remove_child(layer)
 	layer.queue_free()
 	return ""
+
+
+## Assignment pips are capped, spaced apart and sit below the marker centre.
+func test_assigned_pip_positions() -> String:
+	var center := Vector2(200.0, 100.0)
+	if not IncidentLayer.assigned_pip_positions(center, 10.0, 0).is_empty():
+		return "an unassigned call should have no pips"
+	for count in [1, 2, 3, 4]:
+		var pips := IncidentLayer.assigned_pip_positions(center, 10.0, count)
+		if pips.size() != count:
+			return "%d assigned units should draw %d pips, got %d" % [count, count, pips.size()]
+		for index in pips.size():
+			if pips[index].y < center.y:
+				return "pips should sit on the lower arc, got %s" % pips[index]
+			for other in range(index + 1, pips.size()):
+				if pips[index].distance_to(pips[other]) < 1.0:
+					return "assignment pips should not overlap"
+	var capped := IncidentLayer.assigned_pip_positions(center, 10.0, 9)
+	if capped.size() != IncidentLayer.MAX_ASSIGNED_PIPS:
+		return "pips should cap at %d, got %d" % [IncidentLayer.MAX_ASSIGNED_PIPS, capped.size()]
+	return ""
+
+
+func test_stage_labels() -> String:
+	if IncidentLayer.stage_label("reported") != "REPORTED":
+		return "reported should be labelled REPORTED"
+	if IncidentLayer.stage_label("dispatched") != "UNITS EN ROUTE":
+		return "dispatched should be labelled UNITS EN ROUTE"
+	if IncidentLayer.stage_label("on_scene") != "UNITS ON SCENE":
+		return "on_scene should be labelled UNITS ON SCENE"
+	if IncidentLayer.stage_label(" ON_SCENE ") != "UNITS ON SCENE":
+		return "stage lookup should trim and ignore case"
+	if IncidentLayer.stage_label("weird_stage") != "WEIRD_STAGE":
+		return "unknown stages should keep an uppercase label"
+	if not IncidentLayer.stage_label("").is_empty():
+		return "an empty stage should have no label"
+	return ""

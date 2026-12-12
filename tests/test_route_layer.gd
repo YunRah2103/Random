@@ -118,3 +118,68 @@ func test_state_and_animation() -> String:
 		return "negative deltas should be ignored"
 	layer.free()
 	return ""
+
+
+## The travelled/remaining split is exact: lengths add up and both halves meet.
+func test_split_at_ratio() -> String:
+	var line := PackedVector2Array([Vector2.ZERO, Vector2(100.0, 0.0)])
+	var half := RouteLayer.split_at_ratio(line, 0.5)
+	var travelled: PackedVector2Array = half["travelled"]
+	var remaining: PackedVector2Array = half["remaining"]
+	if not is_equal_approx(RouteLayer.polyline_length(travelled), 50.0):
+		return "travelled half should be 50 m, got %f" % RouteLayer.polyline_length(travelled)
+	if not is_equal_approx(RouteLayer.polyline_length(remaining), 50.0):
+		return "remaining half should be 50 m, got %f" % RouteLayer.polyline_length(remaining)
+	if not travelled[travelled.size() - 1].is_equal_approx(remaining[0]):
+		return "both halves should share the split point"
+	var start := RouteLayer.split_at_ratio(line, 0.0)
+	if not (start["travelled"] as PackedVector2Array).size() <= 1:
+		return "a zero ratio should have no travelled segment to draw"
+	if (start["remaining"] as PackedVector2Array).size() != 2:
+		return "a zero ratio should keep the whole line remaining"
+	var finish := RouteLayer.split_at_ratio(line, 1.0)
+	if RouteLayer.polyline_length(finish["travelled"]) < 99.999:
+		return "ratio 1 should travel the whole line"
+	var bent := PackedVector2Array([Vector2.ZERO, Vector2(30.0, 0.0), Vector2(30.0, 40.0)])
+	var split := RouteLayer.split_at_ratio(bent, 0.5)
+	if absf(RouteLayer.polyline_length(split["travelled"]) - 35.0) > 0.001:
+		return "35 m into a 70 m bent path should split at the corner, got %f" % RouteLayer.polyline_length(split["travelled"])
+	if not RouteLayer.split_at_ratio(PackedVector2Array(), 0.5)["remaining"].is_empty():
+		return "an empty polyline has nothing to split"
+	return ""
+
+
+## Chevrons are evenly spaced, on the line and point downstream.
+func test_chevron_positions() -> String:
+	var line := PackedVector2Array([Vector2.ZERO, Vector2(100.0, 0.0)])
+	var marks := RouteLayer.chevron_positions(line, 25.0, 0.0)
+	if marks.size() != 5:
+		return "expected marks at 0,25,50,75,100, got %d" % marks.size()
+	for index in marks.size():
+		var position: Vector2 = marks[index]["position"]
+		if not is_equal_approx(position.x, float(index) * 25.0):
+			return "mark %d should sit at x=%d, got %s" % [index, index * 25, position]
+		if (marks[index]["direction"] as Vector2).normalized() != Vector2.RIGHT:
+			return "marks should point down the line"
+	var shifted := RouteLayer.chevron_positions(line, 25.0, 10.0)
+	if shifted.is_empty() or not is_equal_approx((shifted[0]["position"] as Vector2).x, 10.0):
+		return "an offset should shift the first mark to x=10"
+	if not RouteLayer.chevron_positions(line, 0.0).is_empty():
+		return "zero spacing should produce no marks"
+	if not RouteLayer.chevron_positions(PackedVector2Array([Vector2.ONE]), 10.0).is_empty():
+		return "a single point has no direction"
+	return ""
+
+
+func test_format_eta() -> String:
+	if not RouteLayer.format_eta(-1.0).is_empty():
+		return "unknown ETAs should be empty"
+	if RouteLayer.format_eta(0.4) != "<1m":
+		return "under a minute should read <1m"
+	if RouteLayer.format_eta(8.4) != "~8m":
+		return "minutes should round to ~Nm"
+	if RouteLayer.format_eta(65.0) != "~1h05m":
+		return "past an hour should read ~HhMMm, got '%s'" % RouteLayer.format_eta(65.0)
+	if not RouteLayer.format_eta(NAN).is_empty():
+		return "non-finite ETAs should be empty"
+	return ""

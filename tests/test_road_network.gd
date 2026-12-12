@@ -99,6 +99,40 @@ func test_unreachable_path_is_empty() -> String:
 	return ""
 
 
+## Spawn placement must stay on the main component: a station on an isolated
+## stub can never reach a call, which is exactly the "dispatch does nothing" bug.
+func test_main_component_placement() -> String:
+	var network := RoadNetwork.new()
+	var city := CityMapData.from_dict({
+		"bounds": {"x": 0, "y": 0, "w": 100, "h": 100},
+		"roads": [
+			{"class": "residential", "points": [[0, 0], [10, 0]]},
+			{"class": "residential", "points": [[90, 90], [100, 90]]},
+		],
+	})
+	network.build_from_city(city, 1.0)
+	if network.main_component_size() != 2:
+		return "the main component should hold two nodes, got %d" % network.main_component_size()
+	var stub := network.nearest_node(Vector2(100, 90))
+	var main := network.nearest_node(Vector2(0, 0))
+	if network.is_main_component(stub):
+		return "the isolated stub should not be the main component"
+	if not network.is_main_component(main):
+		return "the first component should be the main one on a tie"
+	if network.is_main_component(-1):
+		return "an invalid node is never in the main component"
+	# A point closest to the stub still snaps onto the reachable component.
+	var snapped := network.nearest_node_in_main_component(Vector2(95, 90))
+	if not network.is_main_component(snapped):
+		return "nearest_node_in_main_component returned %d, outside the main component" % snapped
+	if network.shortest_path(main, snapped).is_empty():
+		return "a station placed through the helper must reach the main network"
+	var on_main := network.nearest_node_in_main_component(Vector2(9, 1))
+	if on_main != network.nearest_node(Vector2(9, 1)):
+		return "when the nearest node is already reachable, keep it"
+	return ""
+
+
 func test_synthetic_city_is_connected() -> String:
 	var city := CityMapData.generate_synthetic(7, Vector2(1200, 800))
 	if city.roads.is_empty() or city.buildings.is_empty():

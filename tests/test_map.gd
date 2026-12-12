@@ -231,6 +231,31 @@ func test_area_style_lookup() -> String:
 	return ""
 
 
+## The map must read in layers: background darkest, then buildings, minor
+## roads and finally arterial roads. A regression that flattens the palette
+## (the "ugly blob" complaint) fails here instead of only in a screenshot.
+func test_cartography_luminance_hierarchy() -> String:
+	var background := MapRenderer.relative_luminance(MapRenderer.BACKGROUND_COLOR)
+	var building := MapRenderer.relative_luminance(MapRenderer.BUILDING_FLAT_COLOR)
+	var minor := MapRenderer.relative_luminance(MapRenderer.road_style("residential")["color"])
+	var tertiary := MapRenderer.relative_luminance(MapRenderer.road_style("tertiary")["color"])
+	var primary := MapRenderer.relative_luminance(MapRenderer.road_style("primary")["color"])
+	var motorway := MapRenderer.relative_luminance(MapRenderer.road_style("motorway")["color"])
+	if not (background < building):
+		return "buildings should be brighter than the background (%f vs %f)" % [building, background]
+	if not (building < minor):
+		return "minor roads should be brighter than buildings (%f vs %f)" % [minor, building]
+	if not (minor < tertiary and tertiary < primary and primary < motorway):
+		return "road classes should brighten with importance: %f %f %f %f" % [minor, tertiary, primary, motorway]
+	if motorway - background < 0.25:
+		return "the arterial network should stand well clear of the background, contrast %f" % (motorway - background)
+	var water := MapRenderer.relative_luminance(MapRenderer.area_style("water")["color"])
+	var park := MapRenderer.relative_luminance(MapRenderer.area_style("park")["color"])
+	if water <= park:
+		return "water should read brighter than green areas (%f vs %f)" % [water, park]
+	return ""
+
+
 ## River labels sit at the halfway point of the course, by length.
 func test_polyline_midpoint() -> String:
 	var line := PackedVector2Array([Vector2.ZERO, Vector2(100.0, 0.0)])

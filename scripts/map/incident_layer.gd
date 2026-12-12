@@ -33,7 +33,7 @@ const GLYPH_COLOR := Color(1.0, 1.0, 1.0, 0.94)
 const KIND_GLYPHS: Array[String] = ["crime", "medical", "collision", "fire", "disaster", "protest", "major"]
 
 ## Target marker radius on screen (pixels), converted to world units per zoom.
-const MARKER_SCREEN_RADIUS := 10.0
+const MARKER_SCREEN_RADIUS := 11.0
 const MIN_MARKER_RADIUS := 3.0
 const MAX_MARKER_RADIUS := 90.0
 const LABEL_SCREEN_FONT_SIZE := 13.0
@@ -42,6 +42,9 @@ const MAX_LABEL_FONT_SIZE := 48.0
 const PULSE_SPEED := 2.4
 const PULSE_MIN_ALPHA := 0.15
 const PULSE_MAX_ALPHA := 0.75
+## At most four assignment pips are drawn around one marker.
+const MAX_ASSIGNED_PIPS := 4
+const ASSIGNED_PIP_RATIO := 0.20
 
 var _incidents: Array[Dictionary] = []
 var _selected_id := -1
@@ -154,6 +157,38 @@ func visible_row_count() -> int:
 	return visible_rows(_incidents, _view_rect).size()
 
 
+## Positions of the assignment pips around a marker, one per responding unit
+## (capped at [constant MAX_ASSIGNED_PIPS]). Pips sit on the lower arc so they
+## never cover the severity glyph.
+static func assigned_pip_positions(center: Vector2, radius: float, count: int) -> Array[Vector2]:
+	var positions: Array[Vector2] = []
+	var shown := clampi(count, 0, MAX_ASSIGNED_PIPS)
+	if shown <= 0:
+		return positions
+	var pip_radius := radius * 1.30
+	for index in shown:
+		var angle := PI * 0.5 + (float(index) - float(shown - 1) * 0.5) * 0.42
+		positions.append(center + Vector2(cos(angle), sin(angle)) * pip_radius)
+	return positions
+
+
+## Human-readable stage tag for the selected-call label.
+static func stage_label(stage: String) -> String:
+	match stage.strip_edges().to_lower():
+		"reported":
+			return "REPORTED"
+		"dispatched":
+			return "UNITS EN ROUTE"
+		"on_scene":
+			return "UNITS ON SCENE"
+		"resolved":
+			return "RESOLVED"
+		"failed":
+			return "FAILED"
+		_:
+			return stage.strip_edges().to_upper()
+
+
 ## Normalised glyph key for an incident kind; unknown kinds fall back to the
 ## generic call marker.
 static func kind_glyph(kind: String) -> String:
@@ -194,12 +229,19 @@ func _draw() -> void:
 		draw_arc(position, radius, 0.0, TAU, 28, Color(ring, 0.95), maxf(1.0, radius * 0.12), true)
 		draw_circle(position, radius * 0.58, Color(ring, 0.95))
 		_draw_glyph(kind_glyph(str(row.get("kind", ""))), position, radius)
+		var pips := assigned_pip_positions(position, radius, int(row.get("assigned", 0)))
+		for index in pips.size():
+			draw_circle(pips[index], radius * ASSIGNED_PIP_RATIO, Color(0.03, 0.04, 0.06, 0.9))
+			draw_circle(pips[index], radius * ASSIGNED_PIP_RATIO * 0.62, ring)
 		if int(row.get("id", -1)) == _selected_id:
 			draw_arc(position, radius * 1.32, 0.0, TAU, 36, SELECTED_COLOR, maxf(1.5, 2.2 / _zoom), true)
 			draw_arc(position, radius * 1.55, 0.0, TAU, 36, Color(SELECTED_COLOR, 0.35), maxf(1.0, 1.2 / _zoom), true)
 			var title := str(row.get("title", "")).strip_edges()
 			if not title.is_empty():
 				_draw_title_plate(position + Vector2(radius * 2.2, radius * 0.9), title, font, font_size)
+			var stage := stage_label(str(row.get("stage", "")))
+			if not stage.is_empty():
+				_draw_stage_plate(position + Vector2(radius * 2.2, radius * 0.9 + font_size * 1.45), stage, font, font_size, ring)
 
 
 ## White pictogram inside the marker disc, sized in marker-radius units.
@@ -245,7 +287,10 @@ func _draw_glyph(kind: String, center: Vector2, radius: float) -> void:
 				star.append(center + Vector2(cos(angle), sin(angle)) * arm)
 			draw_colored_polygon(star, GLYPH_COLOR)
 		_:
-			draw_circle(center, maxf(r * 0.55, 1.0), GLYPH_COLOR)
+			# Unknown nature: a question mark tells the player the call still
+			# needs investigating instead of pretending to know the service.
+			draw_arc(center + Vector2(0.0, -r * 0.25), r * 0.55, PI * 0.15, PI * 1.15, 12, GLYPH_COLOR, maxf(r * 0.28, 1.0), true)
+			draw_circle(center + Vector2(0.0, r * 0.62), maxf(r * 0.16, 0.8), GLYPH_COLOR)
 
 
 ## Dark plate with a severity-coloured edge behind a selected call title.
@@ -262,6 +307,23 @@ func _draw_title_plate(baseline: Vector2, title: String, font: Font, font_size: 
 	draw_rect(Rect2(rect.position, Vector2(maxf(1.5 / _zoom, 0.5), rect.size.y)), SELECTED_COLOR)
 	draw_string(font, baseline + Vector2(1.0, 1.0) / _zoom, title, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, LABEL_SHADOW_COLOR)
 	draw_string(font, baseline, title, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, LABEL_COLOR)
+
+
+## Smaller plate below the title with the call stage, e.g. UNITS EN ROUTE.
+func _draw_stage_plate(baseline: Vector2, stage: String, font: Font, font_size: int, accent: Color) -> void:
+	if font == null or stage.is_empty():
+		return
+	var small := maxi(int(font_size * 0.78), 4)
+	var text_size := font.get_string_size(stage, HORIZONTAL_ALIGNMENT_LEFT, -1, small)
+	var pad := maxf(small * 0.24, 1.0)
+	var rect := Rect2(
+		baseline + Vector2(-pad, -small - pad * 0.35),
+		Vector2(text_size.x + pad * 2.0, small * 1.15 + pad * 0.7)
+	)
+	draw_rect(rect, LABEL_PLATE_COLOR)
+	draw_rect(Rect2(rect.position, Vector2(maxf(1.4 / _zoom, 0.4), rect.size.y)), accent)
+	draw_string(font, baseline + Vector2(1.0, 1.0) / _zoom, stage, HORIZONTAL_ALIGNMENT_LEFT, -1, small, LABEL_SHADOW_COLOR)
+	draw_string(font, baseline, stage, HORIZONTAL_ALIGNMENT_LEFT, -1, small, accent.lightened(0.35))
 
 
 func _request_redraw() -> void:

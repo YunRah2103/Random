@@ -85,6 +85,17 @@ func _run() -> void:
 			var incident: Incident = shell._simulation.incidents.values()[0]
 			shell._on_incident_selected(incident.id)
 			await _settle(4)
+			# Answer the intake so the address and nature are known before a
+			# unit is dispatched; otherwise the capture can miss the route.
+			shell._answer_selected_call()
+			await _settle(2)
+			var guard := 0
+			while incident.dialogue != null and not incident.dialogue.is_finished() and guard < 8:
+				shell._on_dialogue_choice(0)
+				guard += 1
+				await _settle(2)
+			shell._on_incident_selected(incident.id)
+			await _settle(4)
 			var available: Array = shell._simulation.available_units_for(incident.id)
 			if not available.is_empty():
 				var unit_id := int(available[0])

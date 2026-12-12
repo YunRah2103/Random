@@ -26,6 +26,7 @@ const SOUNDS := {
 	"action_fail": {"path": "res://audio/sfx/action_fail.wav", "volume": 0.55, "category": "ui"},
 	"call_resolved": {"path": "res://audio/sfx/call_resolved.wav", "volume": 0.8, "category": "ui"},
 	"call_failed": {"path": "res://audio/sfx/call_failed.wav", "volume": 0.7, "category": "ui"},
+	"hospital_arrival": {"path": "res://audio/sfx/hospital_arrival.wav", "volume": 0.65, "category": "sfx"},
 }
 
 var _pool: Array[AudioStreamPlayer] = []

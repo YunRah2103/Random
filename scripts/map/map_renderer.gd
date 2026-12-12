@@ -13,16 +13,18 @@ extends Node2D
 
 ## Width in metres and colour per road class. The lookup falls back to
 ## "residential" for unknown classes so OSM data can never break rendering.
+## Minor roads stay dark and desaturated; each major class steps brighter so the
+## arterial network reads first even under the night tint.
 const ROAD_STYLES: Dictionary = {
-	"motorway": {"color": Color(0.26, 0.48, 0.63), "width": 26.0},
-	"trunk": {"color": Color(0.23, 0.43, 0.59), "width": 22.0},
-	"primary": {"color": Color(0.20, 0.38, 0.54), "width": 18.0},
-	"secondary": {"color": Color(0.18, 0.32, 0.49), "width": 14.5},
-	"tertiary": {"color": Color(0.15, 0.27, 0.43), "width": 11.5},
-	"residential": {"color": Color(0.12, 0.23, 0.37), "width": 10.0},
-	"unclassified": {"color": Color(0.12, 0.21, 0.35), "width": 11.0},
-	"living_street": {"color": Color(0.13, 0.25, 0.36), "width": 7.5},
-	"service": {"color": Color(0.10, 0.17, 0.29), "width": 6.0},
+	"motorway": {"color": Color(0.38, 0.56, 0.63), "width": 26.0},
+	"trunk": {"color": Color(0.34, 0.50, 0.58), "width": 22.0},
+	"primary": {"color": Color(0.30, 0.44, 0.53), "width": 18.0},
+	"secondary": {"color": Color(0.25, 0.38, 0.47), "width": 14.5},
+	"tertiary": {"color": Color(0.21, 0.32, 0.41), "width": 11.5},
+	"residential": {"color": Color(0.17, 0.26, 0.35), "width": 10.0},
+	"unclassified": {"color": Color(0.16, 0.24, 0.32), "width": 11.0},
+	"living_street": {"color": Color(0.15, 0.22, 0.30), "width": 7.5},
+	"service": {"color": Color(0.13, 0.19, 0.27), "width": 6.0},
 }
 const DEFAULT_ROAD_CLASS := "residential"
 const MAJOR_ROAD_CLASSES: Array[String] = ["motorway", "trunk", "primary", "secondary", "tertiary"]
@@ -45,24 +47,24 @@ const MAX_QUALITY := 2
 const SOFTWARE_ADAPTER_HINTS: Array[String] = ["llvmpipe", "softpipe", "swiftshader", "software", "lavapipe"]
 const CASING_EXTRA_WIDTH := 3.0
 
-const BACKGROUND_COLOR := Color(0.032, 0.065, 0.125)
-const CASING_COLOR := Color(0.012, 0.016, 0.026)
-const BUILDING_FLAT_COLOR := Color(0.063, 0.105, 0.19)
-const BUILDING_OUTLINE_COLOR := Color(0.12, 0.19, 0.32)
+const BACKGROUND_COLOR := Color(0.031, 0.052, 0.086)
+const CASING_COLOR := Color(0.008, 0.012, 0.020)
+const BUILDING_FLAT_COLOR := Color(0.082, 0.102, 0.145)
+const BUILDING_OUTLINE_COLOR := Color(0.14, 0.18, 0.24)
 const BUILDING_PALETTE: Array[Color] = [
-	Color(0.067, 0.11, 0.20),
-	Color(0.075, 0.13, 0.22),
-	Color(0.055, 0.095, 0.17),
-	Color(0.085, 0.14, 0.24),
+	Color(0.086, 0.106, 0.150),
+	Color(0.094, 0.118, 0.160),
+	Color(0.076, 0.096, 0.138),
+	Color(0.102, 0.128, 0.172),
 ]
 ## Optional cartography area styles (mirrors MapMeshBaker.AREA_STYLES).
 const AREA_STYLES: Dictionary = {
-	"water": {"color": Color(0.071, 0.216, 0.290), "outline": Color(0.118, 0.333, 0.431)},
-	"park": {"color": Color(0.082, 0.220, 0.161), "outline": Color(0.125, 0.322, 0.231)},
-	"garden": {"color": Color(0.098, 0.243, 0.176), "outline": Color(0.145, 0.353, 0.247)},
-	"grass": {"color": Color(0.071, 0.196, 0.145), "outline": Color(0.110, 0.290, 0.208)},
-	"forest": {"color": Color(0.055, 0.165, 0.118), "outline": Color(0.090, 0.259, 0.176)},
-	"meadow": {"color": Color(0.110, 0.220, 0.145), "outline": Color(0.157, 0.310, 0.196)},
+	"water": {"color": Color(0.060, 0.220, 0.320), "outline": Color(0.100, 0.340, 0.450)},
+	"park": {"color": Color(0.075, 0.220, 0.140), "outline": Color(0.120, 0.330, 0.200)},
+	"garden": {"color": Color(0.090, 0.245, 0.155), "outline": Color(0.140, 0.360, 0.220)},
+	"grass": {"color": Color(0.065, 0.200, 0.125), "outline": Color(0.105, 0.300, 0.180)},
+	"forest": {"color": Color(0.050, 0.170, 0.100), "outline": Color(0.085, 0.265, 0.155)},
+	"meadow": {"color": Color(0.105, 0.225, 0.130), "outline": Color(0.150, 0.315, 0.180)},
 }
 const DEFAULT_AREA_KIND := "park"
 
@@ -71,12 +73,12 @@ const LABEL_SHADOW_COLOR := Color(0.01, 0.015, 0.03, 0.85)
 const LABEL_PLATE_COLOR := Color(0.024, 0.035, 0.055, 0.72)
 const LABEL_FONT_SIZE := 36
 ## Screen-space label height kept constant while zooming (world size adapts).
-const LABEL_SCREEN_PIXELS := 15.0
+const LABEL_SCREEN_PIXELS := 16.0
 
 ## Road-name labels: only the big streets, only when zoomed in enough to read
 ## them, and spaced out so a dense city stays legible.
 const ROAD_LABEL_MIN_ZOOM := 0.26
-const ROAD_LABEL_SCREEN_PIXELS := 11.0
+const ROAD_LABEL_SCREEN_PIXELS := 12.0
 const ROAD_LABEL_MAX := 22
 const ROAD_LABEL_SPACING_PX := 110.0
 const ROAD_LABEL_COLOR := Color(0.76, 0.80, 0.87, 0.90)
@@ -86,7 +88,7 @@ const DISTRICT_RING_COLOR := Color(0.44, 0.60, 0.94, 0.16)
 const DISTRICT_LABEL_COLOR := Color(0.72, 0.80, 0.95, 0.92)
 
 const AREA_LABEL_MIN_ZOOM := 0.20
-const AREA_LABEL_SCREEN_PIXELS := 11.0
+const AREA_LABEL_SCREEN_PIXELS := 12.0
 const AREA_LABEL_SPACING_PX := 130.0
 const PARK_LABEL_COLOR := Color(0.56, 0.84, 0.62, 0.92)
 const WATER_LABEL_COLOR := Color(0.52, 0.78, 0.94, 0.92)
@@ -153,6 +155,13 @@ static func road_style(road_class: String) -> Dictionary:
 
 static func is_major_road(road_class: String) -> bool:
 	return MAJOR_ROAD_CLASSES.has(road_class)
+
+
+## Perceived brightness of a colour (Rec. 709 weights). Used to keep the
+## cartography hierarchy ordered: background < buildings < minor roads <
+## arterial roads, also under the translucent night tint.
+static func relative_luminance(color: Color) -> float:
+	return 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b
 
 
 ## Map quality to use for a rendering adapter name: full detail on hardware,

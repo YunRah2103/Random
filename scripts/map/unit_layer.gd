@@ -89,6 +89,19 @@ const AMBULANCE_CABIN_COLOR := Color(0.90, 0.94, 0.92)
 const LADDER_COLOR := Color(0.88, 0.88, 0.82)
 const WINDOW_COLOR := Color(0.055, 0.075, 0.11, 0.92)
 
+## Status vocabulary: a colour, a short label and a pip glyph per unit state.
+## Ready units glow green, moving units pulse in the police blue, on-scene
+## units go amber, hospital transports teal and returning/resting units muted.
+const STATE_STYLES: Dictionary = {
+	"idle": {"color": Color(0.42, 0.92, 0.62), "label": "READY", "glyph": "dot", "pulse": false},
+	"en_route": {"color": Color(0.35, 0.68, 1.0), "label": "EN ROUTE", "glyph": "arrow", "pulse": true},
+	"on_scene": {"color": Color(1.0, 0.78, 0.30), "label": "ON SCENE", "glyph": "ring", "pulse": false},
+	"transporting": {"color": Color(0.35, 0.86, 0.78), "label": "TRANSPORT", "glyph": "cross", "pulse": false},
+	"returning": {"color": Color(0.62, 0.68, 0.80), "label": "RETURNING", "glyph": "home", "pulse": false},
+	"resting": {"color": Color(0.48, 0.52, 0.62), "label": "RESTING", "glyph": "moon", "pulse": false},
+}
+const DEFAULT_STATE_STYLE := {"color": Color(0.62, 0.68, 0.80), "label": "", "glyph": "dot", "pulse": false}
+
 var _units: Array[Dictionary] = []
 var _selected_id := -1
 var _zoom := 1.0
@@ -217,6 +230,49 @@ static func vehicle_palette(service: String) -> Dictionary:
 			return {"body": POLICE_BODY_COLOR, "cabin": POLICE_CABIN_COLOR, "light": Color(0.30, 0.64, 1.0)}
 
 
+## Status style for a unit state: colour, short label, pip glyph and whether the
+## ring pulses. Unknown states fall back to a neutral style with the state name.
+static func state_style(state: String) -> Dictionary:
+	var key := state.strip_edges().to_lower()
+	if STATE_STYLES.has(key):
+		return STATE_STYLES[key]
+	var fallback: Dictionary = DEFAULT_STATE_STYLE.duplicate()
+	fallback["label"] = key.replace("_", " ").to_upper()
+	return fallback
+
+
+## Heading to draw a unit with: the row's heading in radians when it is a
+## number or a direction vector, otherwise 0 (north/east-aligned art).
+static func heading_for_row(row: Dictionary) -> float:
+	var raw: Variant = row.get("heading", NAN)
+	var angle := NAN
+	if raw is Vector2:
+		angle = (raw as Vector2).angle()
+	elif raw is float or raw is int:
+		angle = float(raw)
+	if not is_finite(angle):
+		return 0.0
+	return angle
+
+
+## Closed capsule outline around [param center]: a rectangle of half-height
+## [param half_width] with semicircular caps whose centres sit [param half_length]
+## either side. Used as the unit marker plate so the silhouette reads as one
+## rounded badge instead of a hard tag.
+static func capsule_outline(center: Vector2, half_length: float, half_width: float, arc_segments: int = 6) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	var length := maxf(half_length, 0.0)
+	var width := maxf(half_width, 0.0)
+	var segments := maxi(arc_segments, 2)
+	for index in range(segments + 1):
+		var angle := -PI * 0.5 + PI * float(index) / float(segments)
+		points.append(center + Vector2(cos(angle) * width + length, sin(angle) * width))
+	for index in range(segments + 1):
+		var angle := PI * 0.5 + PI * float(index) / float(segments)
+		points.append(center + Vector2(cos(angle) * width - length, sin(angle) * width))
+	return points
+
+
 ## Fan-out offsets (world metres) for [param count] markers stacked on one
 ## point, arranged on a ring so every vehicle keeps its own touch target.
 ## The ring radius grows with the count to keep the circumference usable.
@@ -330,29 +386,83 @@ func _draw_unit(row: Dictionary, radius: float, _tick: PackedVector2Array, font:
 	var service := str(row.get("service", "police"))
 	var color := service_color(service)
 	var state := str(row.get("state", ""))
+	var style := state_style(state)
+	var status_color: Color = style["color"]
 	var selected := int(row.get("id", -1)) == _selected_id
-	var plate := Rect2(center - Vector2(radius * 1.55, radius), Vector2(radius * 3.1, radius * 2.0))
+	var heading := heading_for_row(row)
 	var stroke := maxf(1.0 / _zoom, 0.2)
-	draw_rect(Rect2(plate.position + Vector2(0, stroke * 2), plate.size), Color(0, 0, 0, 0.45))
-	draw_rect(plate, color.darkened(0.68))
-	draw_rect(plate, color.lightened(0.18), false, stroke)
+	var plate := capsule_outline(center, radius * 0.58, radius * 0.98, 6)
+	# Drop shadow, dark body and a service-coloured rim: the vehicle silhouette
+	# stays readable while the badge keeps a consistent footprint.
+	var shadow := PackedVector2Array()
+	for point in plate:
+		shadow.append(point + Vector2(0.0, stroke * 2.0))
+	draw_colored_polygon(shadow, Color(0, 0, 0, 0.45))
+	draw_colored_polygon(plate, color.darkened(0.70))
+	var closed := PackedVector2Array(plate)
+	closed.append(plate[0])
+	draw_polyline(closed, color.lightened(0.18), stroke, true)
 	match service:
 		"fire":
-			_draw_fire_vehicle(center, 0.0, radius * 0.82)
+			_draw_fire_vehicle(center, heading, radius * 0.82)
 		"ambulance":
-			_draw_ambulance_vehicle(center, 0.0, radius * 0.82)
+			_draw_ambulance_vehicle(center, heading, radius * 0.82)
 		_:
-			_draw_police_vehicle(center, 0.0, radius * 0.82)
+			_draw_police_vehicle(center, heading, radius * 0.82)
+	# Status ring: pulsing while moving, solid on scene, muted when idle.
+	var ring_alpha := 0.55
+	if bool(style["pulse"]):
+		ring_alpha = 0.35 + 0.65 * siren_alpha(_siren_phase)
+	draw_arc(center, radius * 1.34, 0.0, TAU, 28, Color(status_color, ring_alpha * 0.8), maxf(stroke * 1.6, 0.4), true)
+	_draw_state_pip(center + Vector2(radius * 1.02, radius * 0.62), radius * 0.42, status_color, str(style["glyph"]))
 	if selected:
-		draw_rect(plate.grow(2.0 / _zoom), SELECTED_COLOR, false, 2.0 / _zoom)
-	if state == STATE_EN_ROUTE or state == STATE_ON_SCENE:
-		draw_circle(center + Vector2(0, radius * 1.35), 2.0 / _zoom, Color(color, 0.5 + siren_alpha(_siren_phase) * 0.5))
+		draw_arc(center, radius * 1.58, 0.0, TAU, 32, SELECTED_COLOR, maxf(1.6 / _zoom, 0.5), true)
 	if selected and font != null:
+		var state_label := str(style["label"])
 		var label := str(row.get("name", "Unit"))
+		if not state_label.is_empty():
+			label += "  " + state_label
 		var fs := int(maxf(8.0, font_size))
 		var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs).x
-		var origin := center + Vector2(-width * 0.5, -radius - 5.0 / _zoom)
+		var origin := center + Vector2(-width * 0.5, -radius * 1.75 - 5.0 / _zoom)
 		draw_string(font, origin, label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs, SELECTED_COLOR)
+
+
+## Tiny status pip at the lower-right of a marker: a filled dot for ready
+## units, an arrow for moving, a ring for on scene, a cross for hospital runs,
+## a roof for returning and a crescent for resting.
+func _draw_state_pip(center: Vector2, radius: float, color: Color, glyph: String) -> void:
+	draw_circle(center, radius, Color(0.03, 0.04, 0.06, 0.92))
+	draw_arc(center, radius, 0.0, TAU, 14, Color(color, 0.9), maxf(radius * 0.22, 0.2), true)
+	var r := radius * 0.58
+	match glyph:
+		"arrow":
+			draw_colored_polygon(PackedVector2Array([
+				center + Vector2(r, 0.0),
+				center + Vector2(-r * 0.7, r * 0.8),
+				center + Vector2(-r * 0.7, -r * 0.8),
+			]), color)
+		"ring":
+			draw_arc(center, r * 0.8, 0.0, TAU, 12, color, maxf(r * 0.32, 0.2), true)
+		"cross":
+			var thickness := maxf(r * 0.42, 0.2)
+			draw_rect(Rect2(center + Vector2(-r, -thickness * 0.5), Vector2(r * 2.0, thickness)), color)
+			draw_rect(Rect2(center + Vector2(-thickness * 0.5, -r), Vector2(thickness, r * 2.0)), color)
+		"home":
+			draw_colored_polygon(PackedVector2Array([
+				center + Vector2(0.0, -r),
+				center + Vector2(r, 0.0),
+				center + Vector2(r * 0.55, 0.0),
+				center + Vector2(r * 0.55, r * 0.8),
+				center + Vector2(-r * 0.55, r * 0.8),
+				center + Vector2(-r * 0.55, 0.0),
+				center + Vector2(-r, 0.0),
+			]), color)
+		"moon":
+			draw_circle(center, r, color)
+			draw_circle(center + Vector2(r * 0.55, -r * 0.35), r * 0.82, Color(0.03, 0.04, 0.06, 0.92))
+		_:
+			draw_circle(center, r * 0.78, color)
 
 
 func _draw_police_vehicle(center: Vector2, heading: float, radius: float) -> void:
@@ -462,12 +572,3 @@ static func _row_position(row: Dictionary) -> Vector2:
 	if raw is Array and raw.size() >= 2:
 		return Vector2(float(raw[0]), float(raw[1]))
 	return Vector2.ZERO
-
-
-static func _row_heading(row: Dictionary) -> float:
-	var raw: Variant = row.get("heading", NAN)
-	if raw is Vector2:
-		return (raw as Vector2).angle()
-	if raw is float or raw is int:
-		return float(raw)
-	return NAN

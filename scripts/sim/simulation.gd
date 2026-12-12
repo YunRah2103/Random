@@ -672,7 +672,7 @@ func _spawn_stations() -> void:
 		station.id = stations.size()
 		station.service = service
 		station.name = "%s station" % service.capitalize()
-		var node := network.nearest_node(center + offsets[service])
+		var node := network.nearest_node_in_main_component(center + offsets[service])
 		station.position = network.node_positions[node] if node >= 0 else center
 		stations.append(station)
 		var names: Array = UNIT_NAMES[service]
@@ -919,7 +919,7 @@ func _spawn_hospitals() -> void:
 	]
 	var names: Array[String] = ["General Hospital", "St. Mary Emergency Department"]
 	for i in positions.size():
-		var node := network.nearest_node(positions[i])
+		var node := network.nearest_node_in_main_component(positions[i])
 		hospitals.append({
 			"id": i,
 			"name": names[i] if i < names.size() else "Clinic %d" % i,

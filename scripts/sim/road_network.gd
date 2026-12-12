@@ -21,6 +21,11 @@ var _grid: Dictionary = {}
 var _grid_cell: float = 64.0
 var _path_cache: Dictionary = {}
 var _cache_keys: Array[String] = []
+## Connected-component lookup filled after the graph is built. OSM extracts
+## often contain isolated stubs; spawn code uses the main component so units,
+## stations and calls are always mutually reachable.
+var _component_of := PackedInt32Array()
+var _main_component := PackedInt32Array()
 
 
 func build_from_city(city: CityMapData, snap_distance: float = DEFAULT_SNAP_DISTANCE) -> void:
@@ -39,6 +44,7 @@ func build_from_city(city: CityMapData, snap_distance: float = DEFAULT_SNAP_DIST
 			if previous >= 0 and index != previous:
 				_add_edge(previous, index, speed, road_class)
 			previous = index
+	_compute_components()
 
 
 func is_built() -> bool:
@@ -74,6 +80,39 @@ func nearest_node(point: Vector2) -> int:
 						best = index
 		if best >= 0:
 			break
+	return best
+
+
+## Nodes of the largest connected component, in discovery order. Empty before
+## the graph is built.
+func main_component() -> PackedInt32Array:
+	return _main_component
+
+
+func main_component_size() -> int:
+	return _main_component.size()
+
+
+## True when [param node] belongs to the largest connected component.
+func is_main_component(node: int) -> bool:
+	if node < 0 or node >= _component_of.size():
+		return false
+	return _main_component.has(node)
+
+
+## Nearest node that is reachable from the rest of the main road network. Falls
+## back to [method nearest_node] when the graph is empty. Used for station,
+## hospital and call placement so a dispatch route always exists.
+func nearest_node_in_main_component(point: Vector2) -> int:
+	if _main_component.is_empty():
+		return nearest_node(point)
+	var best := -1
+	var best_distance := INF
+	for node in _main_component:
+		var distance := node_positions[node].distance_squared_to(point)
+		if distance < best_distance:
+			best_distance = distance
+			best = node
 	return best
 
 
@@ -195,6 +234,35 @@ func cache_size() -> int:
 
 func _heuristic(node: int, target: Vector2) -> float:
 	return node_positions[node].distance_to(target) / (MAX_SPEED_KPH / 3.6)
+
+
+## Flood-fills the undirected graph once after building and keeps the largest
+## component. Ties keep the component discovered first, which is stable because
+## nodes are created in road order.
+func _compute_components() -> void:
+	_component_of = PackedInt32Array()
+	_component_of.resize(node_positions.size())
+	_component_of.fill(-1)
+	var best := PackedInt32Array()
+	var component_id := 0
+	for start in range(node_positions.size()):
+		if _component_of[start] >= 0:
+			continue
+		var stack: Array[int] = [start]
+		_component_of[start] = component_id
+		var members := PackedInt32Array()
+		while not stack.is_empty():
+			var node: int = stack.pop_back()
+			members.append(node)
+			for edge in adjacency[node]:
+				var neighbour := int(edge["to"])
+				if _component_of[neighbour] < 0:
+					_component_of[neighbour] = component_id
+					stack.append(neighbour)
+		if members.size() > best.size():
+			best = members
+		component_id += 1
+	_main_component = best
 
 
 func _cache_path(key: String, path: PackedInt32Array) -> void:

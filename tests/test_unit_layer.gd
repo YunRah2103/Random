@@ -296,3 +296,70 @@ func test_hit_radius_and_nearest_unit() -> String:
 	if UnitLayer.nearest_unit(rows, display, Vector2(129.0, 100.0), 20.0) != 5:
 		return "hit testing should use the fanned display position"
 	return ""
+
+
+## Each unit state gets a distinct colour and a readable status label; only
+## moving units pulse their ring.
+func test_state_styles() -> String:
+	var seen: Dictionary = {}
+	for key in UnitLayer.STATE_STYLES.keys():
+		var style: Dictionary = UnitLayer.state_style(str(key))
+		var color: Color = style["color"]
+		if str(style["label"]).is_empty():
+			return "%s should have a status label" % key
+		if not str(style["glyph"]).is_empty() and not ["dot", "arrow", "ring", "cross", "home", "moon"].has(str(style["glyph"])):
+			return "%s has an unknown pip glyph %s" % [key, style["glyph"]]
+		for other in seen.keys():
+			if (seen[other] as Color).is_equal_approx(color):
+				return "%s and %s should not share a status colour" % [key, other]
+		seen[key] = color
+	if not bool(UnitLayer.state_style("en_route")["pulse"]):
+		return "en_route should pulse"
+	if bool(UnitLayer.state_style("on_scene")["pulse"]):
+		return "on_scene should be a solid ring"
+	var unknown := UnitLayer.state_style("stuck_in_traffic")
+	if str(unknown["label"]) != "STUCK IN TRAFFIC":
+		return "unknown states should keep a readable label, got '%s'" % unknown["label"]
+	if UnitLayer.state_style("")["glyph"] != UnitLayer.DEFAULT_STATE_STYLE["glyph"]:
+		return "an empty state should use the default glyph"
+	return ""
+
+
+## Headings come from the row when present and fall back to east-aligned art.
+func test_heading_for_row() -> String:
+	if UnitLayer.heading_for_row({}) != 0.0:
+		return "a row without a heading should draw at angle 0"
+	if not is_equal_approx(UnitLayer.heading_for_row({"heading": PI * 0.5}), PI * 0.5):
+		return "a numeric heading should pass through"
+	var from_vector := UnitLayer.heading_for_row({"heading": Vector2.LEFT})
+	if not is_equal_approx(from_vector, PI):
+		return "a direction vector should become its angle, got %f" % from_vector
+	if UnitLayer.heading_for_row({"heading": NAN}) != 0.0:
+		return "NAN headings should fall back to 0"
+	if UnitLayer.heading_for_row({"heading": "north"}) != 0.0:
+		return "malformed headings should fall back to 0"
+	return ""
+
+
+## The capsule plate is closed, symmetric and scales with the radius.
+func test_capsule_outline() -> String:
+	var outline := UnitLayer.capsule_outline(Vector2.ZERO, 0.58, 0.98, 6)
+	var expected := (6 + 1) * 2
+	if outline.size() != expected:
+		return "expected %d capsule points, got %d" % [expected, outline.size()]
+	var bounds := Rect2(outline[0], Vector2.ZERO)
+	for point in outline:
+		bounds = bounds.expand(point)
+	if not is_equal_approx(bounds.size.x, 2.0 * (0.58 + 0.98)):
+		return "capsule width should be 2*(half_length+half_width), got %f" % bounds.size.x
+	if not is_equal_approx(bounds.size.y, 2.0 * 0.98):
+		return "capsule height should be 2*half_width, got %f" % bounds.size.y
+	if not bounds.get_center().is_equal_approx(Vector2.ZERO):
+		return "capsule should stay centred, got %s" % bounds.get_center()
+	var offset := UnitLayer.capsule_outline(Vector2(10.0, 5.0), 0.58, 0.98, 6)
+	for index in offset.size():
+		if not offset[index].is_equal_approx(outline[index] + Vector2(10.0, 5.0)):
+			return "capsule should translate with its centre"
+	if UnitLayer.capsule_outline(Vector2.ZERO, -1.0, -2.0, 2).is_empty():
+		return "negative extents should clamp, not vanish"
+	return ""

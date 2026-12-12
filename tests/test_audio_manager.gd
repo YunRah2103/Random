@@ -62,6 +62,7 @@ func test_id_validation_and_categories() -> String:
 		"action_fail": "ui",
 		"call_resolved": "ui",
 		"call_failed": "ui",
+		"hospital_arrival": "sfx",
 	}
 	for key in expected.keys():
 		var id := str(key)

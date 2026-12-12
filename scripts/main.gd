@@ -5,6 +5,7 @@ var _simulation := Simulation.new()
 var _city_view: CityView
 var _unit_layer: UnitLayer
 var _incident_layer: IncidentLayer
+var _station_layer: StationLayer
 var _day_night: DayNightLayer
 var _traffic_layer: TrafficVisuals
 var _weather_layer: WeatherLayer
@@ -41,6 +42,8 @@ var _selected_unit_id := -1
 var _incident_rows: Dictionary = {}
 ## On-scene unit count per incident, used to announce the first arrival.
 var _scene_counts: Dictionary = {}
+## Last drawn state per unit, used to announce a completed hospital transport.
+var _unit_states: Dictionary = {}
 var _dialogue_incident_id := -1
 var _modes: GameModes = null
 var _menu: MainMenu = null
@@ -174,6 +177,9 @@ func _build_ui() -> void:
 		_route_layer = RouteLayer.new()
 		_route_layer.name = "RouteLayer"
 		_city_view.camera.add_child(_route_layer)
+		_station_layer = StationLayer.new()
+		_station_layer.name = "StationLayer"
+		_city_view.camera.add_child(_station_layer)
 		_incident_layer = IncidentLayer.new()
 		_incident_layer.name = "IncidentLayer"
 		_city_view.camera.add_child(_incident_layer)
@@ -379,6 +385,7 @@ func _start_shift(mode: String, difficulty: String) -> void:
 	_incident_rows.clear()
 	_scene_counts.clear()
 	_alarmed.clear()
+	_unit_states.clear()
 	_simulation.investigative_calls = true
 	_simulation.auto_dispatch_enabled = false
 	_simulation.start()
@@ -627,7 +634,17 @@ func _on_dispatch_selection_changed(unit_ids: Array[int]) -> void:
 	_update_touch_actions()
 
 
-func _on_unit_changed(_unit: Unit) -> void:
+func _on_unit_changed(unit: Unit) -> void:
+	var previous := str(_unit_states.get(unit.id, unit.state))
+	if previous != unit.state:
+		_unit_states[unit.id] = unit.state
+		# The ambulance reaching the hospital is the payoff of a transport
+		# order; without feedback the unit just silently turns around.
+		if previous == "transporting" and (unit.state == "returning" or unit.state == "idle"):
+			if _audio != null:
+				_audio.play("hospital_arrival")
+			if _toasts != null:
+				_toasts.push("Casualty delivered - %s returning" % unit.unit_name, "success", 4.0)
 	_unit_refresh_pending = true
 	_ui_dirty = true
 
@@ -1159,6 +1176,10 @@ func _update_unit_layer(delta: float) -> void:
 	if _day_night != null and _simulation.clock != null:
 		_day_night.set_view_rect(_city_view.camera.visible_world_rect())
 		_day_night.set_hour(_simulation.clock.total_minutes / 60.0)
+	if _station_layer != null:
+		_station_layer.set_zoom_level(_city_view.camera.zoom_level())
+		_station_layer.set_view_rect(_city_view.camera.visible_world_rect())
+		_station_layer.set_rows(_station_rows())
 	if _incident_layer != null:
 		var incident_rows: Array[Dictionary] = []
 		for incident in _simulation.incidents.values():
@@ -1171,6 +1192,7 @@ func _update_unit_layer(delta: float) -> void:
 				"title": incident.public_title(),
 				"stage": incident.stage,
 				"kind": incident.definition.kind if incident.nature_known else "",
+				"assigned": incident.assigned_units.size(),
 			})
 		_incident_layer.set_zoom_level(_city_view.camera.zoom_level())
 		_incident_layer.set_view_rect(_city_view.camera.visible_world_rect())
@@ -1205,10 +1227,49 @@ func _unit_heading(unit: Unit) -> float:
 	return (to - from).angle()
 
 
+## Stations and hospitals shown on the map: where units start and where
+## casualties are transported. Hospital rows carry live bed usage so a full
+## hospital is visible before an ambulance is sent.
+func _station_rows() -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	for station in _simulation.stations:
+		rows.append({
+			"kind": "station",
+			"id": station.id,
+			"position": station.position,
+			"service": station.service,
+			"name": _station_label(station.service),
+		})
+	for hospital in _simulation.hospitals:
+		rows.append({
+			"kind": "hospital",
+			"id": int(hospital.get("id", 0)),
+			"position": hospital.get("position", Vector2.ZERO),
+			"name": str(hospital.get("name", "Hospital")),
+			"patients": int(hospital.get("patients", 0)),
+			"capacity": int(hospital.get("capacity", 0)),
+		})
+	return rows
+
+
+func _station_label(service: String) -> String:
+	match service.strip_edges().to_lower():
+		"police":
+			return "POLICE HQ"
+		"fire":
+			return "FIRE HQ"
+		"ambulance":
+			return "MEDIC HQ"
+		_:
+			return "%s HQ" % service.to_upper()
+
+
+
 ## Polyline routes for responding units. A selected unit always owns the map
 ## (one clear route); otherwise the selected call's responses are shown, and
 ## with nothing selected every active response is drawn. Capped so a busy
-## shift stays cheap.
+## shift stays cheap. Each row carries its driven progress, an ETA label and
+## the unit state so the route layer can draw travelled vs remaining road.
 func _route_rows() -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
 	if _simulation.network == null:
@@ -1234,10 +1295,15 @@ func _route_rows() -> Array[Dictionary]:
 				points.append(node)
 		if points.size() < 2:
 			continue
+		var total := _simulation.network.path_length(unit.path)
+		var progress := clampf(unit.path_travelled / maxf(total, 0.001), 0.0, 1.0)
 		rows.append({
 			"points": points,
 			"color": UiTheme.service_color(unit.service),
 			"active": unit.id == _selected_unit_id,
+			"progress": progress,
+			"label": RouteLayer.format_eta(_unit_eta_minutes(unit)),
+			"state": unit.state,
 		})
 	return rows
 

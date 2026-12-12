@@ -29,44 +29,44 @@ const ROAD_DRAW_ORDER: Array[String] = [
 
 ## Width in metres and colour per road class. Mirrors MapRenderer.ROAD_STYLES.
 const ROAD_STYLES: Dictionary = {
-	"motorway": {"color": Color(0.26, 0.48, 0.63), "width": 26.0},
-	"trunk": {"color": Color(0.23, 0.43, 0.59), "width": 22.0},
-	"primary": {"color": Color(0.20, 0.38, 0.54), "width": 18.0},
-	"secondary": {"color": Color(0.18, 0.32, 0.49), "width": 14.5},
-	"tertiary": {"color": Color(0.15, 0.27, 0.43), "width": 11.5},
-	"residential": {"color": Color(0.12, 0.23, 0.37), "width": 10.0},
-	"unclassified": {"color": Color(0.12, 0.21, 0.35), "width": 11.0},
-	"living_street": {"color": Color(0.13, 0.25, 0.36), "width": 7.5},
-	"service": {"color": Color(0.10, 0.17, 0.29), "width": 6.0},
+	"motorway": {"color": Color(0.38, 0.56, 0.63), "width": 26.0},
+	"trunk": {"color": Color(0.34, 0.50, 0.58), "width": 22.0},
+	"primary": {"color": Color(0.30, 0.44, 0.53), "width": 18.0},
+	"secondary": {"color": Color(0.25, 0.38, 0.47), "width": 14.5},
+	"tertiary": {"color": Color(0.21, 0.32, 0.41), "width": 11.5},
+	"residential": {"color": Color(0.17, 0.26, 0.35), "width": 10.0},
+	"unclassified": {"color": Color(0.16, 0.24, 0.32), "width": 11.0},
+	"living_street": {"color": Color(0.15, 0.22, 0.30), "width": 7.5},
+	"service": {"color": Color(0.13, 0.19, 0.27), "width": 6.0},
 }
 
-const CASING_COLOR := Color(0.010, 0.014, 0.022)
+const CASING_COLOR := Color(0.008, 0.012, 0.020)
 const CASING_EXTRA_WIDTH := 3.0
 
 ## Optional cartography area styles, mirrored by MapRenderer. Water and green
 ## areas are baked into their own meshes so they draw under buildings/roads.
 const AREA_STYLES: Dictionary = {
-	"water": {"color": Color(0.071, 0.216, 0.290), "outline": Color(0.118, 0.333, 0.431)},
-	"park": {"color": Color(0.082, 0.220, 0.161), "outline": Color(0.125, 0.322, 0.231)},
-	"garden": {"color": Color(0.098, 0.243, 0.176), "outline": Color(0.145, 0.353, 0.247)},
-	"grass": {"color": Color(0.071, 0.196, 0.145), "outline": Color(0.110, 0.290, 0.208)},
-	"forest": {"color": Color(0.055, 0.165, 0.118), "outline": Color(0.090, 0.259, 0.176)},
-	"meadow": {"color": Color(0.110, 0.220, 0.145), "outline": Color(0.157, 0.310, 0.196)},
+	"water": {"color": Color(0.060, 0.220, 0.320), "outline": Color(0.100, 0.340, 0.450)},
+	"park": {"color": Color(0.075, 0.220, 0.140), "outline": Color(0.120, 0.330, 0.200)},
+	"garden": {"color": Color(0.090, 0.245, 0.155), "outline": Color(0.140, 0.360, 0.220)},
+	"grass": {"color": Color(0.065, 0.200, 0.125), "outline": Color(0.105, 0.300, 0.180)},
+	"forest": {"color": Color(0.050, 0.170, 0.100), "outline": Color(0.085, 0.265, 0.155)},
+	"meadow": {"color": Color(0.105, 0.225, 0.130), "outline": Color(0.150, 0.315, 0.180)},
 }
 const DEFAULT_AREA_KIND := "park"
 ## Kinds drawn on the green layer; every other known kind is water.
 const PARK_AREA_KINDS: Array[String] = ["park", "garden", "grass", "forest", "meadow"]
-const RIVER_BANK_COLOR := Color(0.102, 0.302, 0.396)
-const RIVER_COLOR := Color(0.071, 0.216, 0.290)
+const RIVER_BANK_COLOR := Color(0.085, 0.290, 0.400)
+const RIVER_COLOR := Color(0.060, 0.220, 0.320)
 const RIVER_BANK_EXTRA_WIDTH := 6.0
 
-const BUILDING_FLAT_COLOR := Color(0.063, 0.105, 0.19)
-const BUILDING_OUTLINE_COLOR := Color(0.12, 0.19, 0.32)
+const BUILDING_FLAT_COLOR := Color(0.082, 0.102, 0.145)
+const BUILDING_OUTLINE_COLOR := Color(0.14, 0.18, 0.24)
 const BUILDING_PALETTE: Array[Color] = [
-	Color(0.067, 0.11, 0.20),
-	Color(0.075, 0.13, 0.22),
-	Color(0.055, 0.095, 0.17),
-	Color(0.085, 0.14, 0.24),
+	Color(0.086, 0.106, 0.150),
+	Color(0.094, 0.118, 0.160),
+	Color(0.076, 0.096, 0.138),
+	Color(0.102, 0.128, 0.172),
 ]
 const BUILDING_OUTLINE_WIDTH := 1.0
 
